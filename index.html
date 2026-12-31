@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en-IN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#0b0e15">
+  <meta name="description" content="A personal campus dashboard for JUET Guna. Organise your semester, find resources and keep up with friends.">
+  <title>StudyHub - Campus OS (JUET Guna)</title>
+  <link rel="icon" type="image/svg+xml" href="./assets/mark.svg">
+  <link rel="apple-touch-icon" href="./assets/icon-192.png">
+  <link rel="stylesheet" href="./styles.css">
+  <script defer src="./data.js"></script>
+  <script defer src="./icons.js"></script>
+  <script defer src="./compat.js"></script>
+  <script defer src="./media.js"></script>
+  <script defer src="./campus-data.js"></script>
+  <script defer src="./cloud.js"></script>
+  <script defer src="./app.js"></script>
+</head>
+<body>
+  <a class="skip" href="#content">Skip to content</a>
+  <div id="shell">
+    <button id="shade" data-action="drawer" aria-label="Close navigation" tabindex="-1"></button>
+    <aside id="rail" aria-label="Navigation"></aside>
+    <div id="workspace">
+      <header id="top"></header>
+      <main id="content" tabindex="-1"></main>
+    </div>
+  </div>
+  <dialog id="modal" aria-labelledby="modal-title"></dialog>
+  <dialog id="camera" aria-labelledby="camera-title"></dialog>
+  <div id="toast" role="status" aria-live="polite"></div>
+  <noscript>StudyHub needs JavaScript enabled to run.</noscript>
+</body>
+</html>

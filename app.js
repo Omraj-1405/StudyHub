@@ -1,0 +1,785 @@
+'use strict';
+// Shared rendering, URL validation and durable browser data.
+const $=(sel,root=document)=>root.querySelector(sel);
+const $$=(sel,root=document)=>[...root.querySelectorAll(sel)];
+const main=$('#content'), modal=$('#modal'), KEY='studyhub.juet.v1';
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const nl=s=>esc(s).replace(/\n/g,'<br>');
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,9);
+const find=(list,id)=>list.find(o=>o.id===id);
+const flip=(a,x)=>a.includes(x)?a.splice(a.indexOf(x),1):a.push(x);
+const contains=(s,q)=>s.toLowerCase().includes(q.toLowerCase().trim());
+const fmt=(d,opts)=>new Date(d).toLocaleDateString('en-IN',opts);
+const asDate=key=>new Date(key+'T12:00:00');
+const byDate=(a,b)=>(a.date+a.time).localeCompare(b.date+b.time);
+function relative(ms){
+ const min=Math.max(0,Math.floor((Date.now()-ms)/60000));
+ return min<1?'Just now':min<60?`${min}m ago`:min<1440?`${Math.floor(min/60)}h ago`:fmt(ms,{day:'numeric',month:'short'});
+}
+function toast(msg){
+ const el=$('#toast');
+ if($('#camera')?.open)$('#camera').append(el);else if(modal.open)modal.append(el);else document.body.append(el);
+ el.textContent=msg;el.classList.add('show');
+ clearTimeout(toast.timer);toast.timer=setTimeout(()=>el.classList.remove('show'),3200);
+}
+let data,previous='',volatile=false;
+try{previous=localStorage.getItem(KEY)||'';const earlier=!previous&&localStorage.getItem('studyhub_juet_guna_os_v5');
+ data=previous?JSON.parse(previous):earlier?fromEarlierVersion(earlier):seed()}
+catch{data=seed();volatile=true;toast('Storage unavailable. Changes will last only in this tab.')}
+const who=id=>find(data.people,id), me=()=>who(data.active);
+const post=id=>find(data.posts,id), thread=id=>find(data.threads,id);
+const mine=id=>data.active===id, isFriend=id=>me().friends.includes(id);
+const score=o=>o.base+Object.values(o.votes).reduce((a,b)=>a+b,0);
+const ownPosts=id=>data.posts.filter(p=>p.author===id);
+function karma(id){
+ const contributions=data.threads.flatMap(t=>[t,...t.comments]).filter(c=>c.author===id);
+ return who(id).karma+ownPosts(id).reduce((a,p)=>a+p.hearts.length,0)+contributions.reduce((a,c)=>a+score(c),0)+data.notes.filter(n=>n.author===id).reduce((a,n)=>a+n.ups.length,0);
+}
+const live=()=>typeof Cloud!=='undefined'&&Cloud.live();
+function save(){
+ if(live())return Cloud.persist();
+ if(volatile)return true;
+ try{const json=JSON.stringify(data);localStorage.setItem(KEY,json);previous=json;return true}
+ catch{if(previous)data=JSON.parse(previous);toast('Storage is full. Try a smaller image or remove an old upload.');return false}
+}
+if(!previous&&!volatile)save();
+// View preferences are per account. Date-sensitive choices reset on the next day.
+const defaults=()=>({feed:'For You',directory:'All Students',peerQuery:'',sort:'Hot',channel:'All',subject:'All',type:'All',noteQuery:'',starred:false,lab:'All',card:0,deck:[],date:dateKey(),item:'All',itemQuery:'',day:(new Date().getDay()+6)%7});
+let ui=defaults(), current='dashboard', overlay=null, backStack=[], collapsed=new Set(), paletteIndex=0, otp=null;
+function rememberView(){
+ if(volatile||live())return;
+ try{
+  const key=KEY+'.views',views=JSON.parse(localStorage.getItem(key)||'{}');
+  views[data.active]={day:dateKey(),state:ui};localStorage.setItem(key,JSON.stringify(views));
+ }catch{toast('Storage is full. View preferences could not be saved. Free some space and try again.')}
+}
+function restoreView(){
+ ui=defaults();
+ if(volatile||live())return;
+ try{
+  const current=JSON.parse(localStorage.getItem(KEY+'.views')||'{}')[data.active];
+  if(current?.day===dateKey()&&current.state)ui={...ui,...current.state};
+ }catch{/* Invalid preferences can safely be ignored. */}
+}
+restoreView();
+function normalise(raw){
+ let v=raw.trim();
+ if(!v)return '';
+ if(/^\/\//.test(v))v='https:'+v;
+ if(!/^https?:\/\//i.test(v))v='https://'+v;
+ let url;
+ try{url=new URL(v)}catch{throw Error('Enter a valid web address, such as github.com/username.')}
+ if(!/^https?:$/.test(url.protocol)||url.username||url.password||!url.hostname.includes('.')||/[\s\\]/.test(v)||!url.hostname.split('.').every(p=>/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/i.test(p)))throw Error('Use a valid HTTP or HTTPS web address.');
+ return url.href;
+}
+function external(href,inner,title,cls=''){
+ return `<a href="${esc(href)}" target="_blank" rel="noopener noreferrer" class="${cls}" aria-label="${esc(title)}" title="${esc(title)}">${inner}</a>`;
+}
+function socials(u,cls=''){
+ return `<div class="social ${cls}">${Object.entries(services).map(([k,[name,home]])=>external(u.links[k]||home,icon(k,16),u.links[k]?`${u.name} · ${name}`:`${name} · ${k==='portfolio'?'portfolio hosting':'platform home'} (profile not set)`)).join('')}</div>`;
+}
+function btn(action,id,html,cls='',label='',extra=''){
+ return `<button type="button" class="${cls}" data-action="${action}" data-id="${esc(id)}" ${label?`title="${esc(label)}" aria-label="${esc(label)}"`:''} ${extra}>${html}</button>`;
+}
+const ib=(action,id,i,label,cls='')=>btn(action,id,icon(i),`icon-btn ${cls}`,label);
+const addBtn=(id,label)=>btn('open',id,icon('plus',17)+label,'primary');
+const tag=(text,color='blue')=>`<span class="tag ${color}">${esc(text)}</span>`;
+const blank=(label,hint='')=>`<div class="empty">${icon('search',24)}<strong>${esc(label)}</strong>${esc(hint)}</div>`;
+const opts=(arr,val)=>arr.map(a=>`<option ${String(a)===String(val)?'selected':''} value="${esc(a)}">${esc(a)}</option>`).join('');
+function tabs(key,arr,active,cls=''){
+ return `<div class="tabs ${cls}">${arr.map((a,i)=>btn('choose',key+':'+a,esc(a),a===active?'selected':'','',`aria-pressed="${a===active}"`)).join('')}</div>`;
+}
+const field=(label,name,value='',attr='')=>`<label>${esc(label)}<input name="${name}" value="${esc(value)}" ${attr}></label>`;
+const area=(label,name,value='',attr='')=>`<label>${label}<textarea name="${name}" ${attr}>${esc(value)}</textarea></label>`;
+const select=(label,name,arr,val)=>`<label>${label}<select name="${name}">${opts(arr,val)}</select></label>`;
+const form=(kind,content,submit,id='')=>`<form data-form="${kind}" data-id="${esc(id)}" class="stack">${content}<div class="form-end">${btn('close','', 'Cancel','secondary')}<button class="primary" type="submit">${submit}</button></div></form>`;
+const searchBox=(key,placeholder)=>`<label class="searchbox">${icon('search')}<input data-search="${key}" type="search" aria-label="${placeholder}" placeholder="${placeholder}" value="${esc(ui[key])}"></label>`;
+const heading=(name,side='')=>`<div class="between section-head"><h2>${name}</h2>${side}</div>`;
+const timeLabel=t=>`<time datetime="${new Date(t).toISOString()}" title="${esc(new Date(t).toLocaleString('en-IN'))}">${relative(t)}</time>`;
+const peerName=u=>btn('peer',u.id,esc(u.name),'person-name');
+function avatar(u,size=40){
+ const initials=u.name.trim().split(/\s+/).slice(0,2).map(a=>a[0]).join('').toUpperCase();
+ const color=['#3e7df1','#ac61b3','#138c9f','#d16454','#9666d8','#3e9471','#6478ad','#ad6569','#64863e'][u.portrait??0];
+ let body=esc(initials);
+ if(u.photo)body=`<img src="${esc(u.photo)}" alt="">`;
+ else if(u.portrait!=null){
+ const i=u.portrait, long=[1,3,5,7].includes(i), skin=['#d99c71','#f1bf91','#b8754d','#df9a65'][i%4];
+ body=`<svg aria-hidden="true" width="100%" height="100%" viewBox="0 0 64 64"><path fill="white" opacity=".23" d="M0 0h64v64H0z"/>
+ ${long?'<rect x="11" y="6" width="42" height="54" rx="21" fill="#2b1d28"/>':''}
+ <path d="M5 68q2-19 27-20t27 20" fill="${['#24395b','#f7dbbd','#262039','#642147','#12394d'][i%5]}"/>
+ <path d="M25 41h14v10q-6 9-14 0z" fill="${skin}"/><ellipse cx="32" cy="30" rx="17" ry="19" fill="${skin}"/>
+ <path d="${long?'M13 35C8 1 31 4 32 7 46 4 54 16 50 36Q40 28 36 15 25 27 13 28Z':'M15 34Q6 15 17 13C13 5 36 1 46 7l-3 3q13 3 6 22l-6-13q-10 6-23 3Z'}" fill="#251e28"/>
+ <path fill="none" stroke="#38202a" stroke-width="2" stroke-linecap="round" d="M24 30v2m15-2v2m-11 7q4 4 8 0"/>${i%3===2?'<g stroke="#282032" stroke-width="1.6" fill="none"><circle cx="24" cy="31" r="6"/><circle cx="40" cy="31" r="6"/><path d="M30 31h4"/></g>':''}</svg>`;
+ }
+ return btn('peer',u.id,body,'avatar',`Open ${u.name}’s profile`,`style="--size:${size}px;--avatar:${color}"`);
+}
+function author(u,sub='',size=40){
+ return `<div class="author">${avatar(u,size)}<div class="identity">${peerName(u)}<small>${sub||esc(u.branch)+' · Year '+esc(u.year)}</small></div></div>`;
+}
+function friendBtn(id,compact=false){
+ if(mine(id))return '';
+ const on=isFriend(id);
+ return btn('friend',id,(on?icon('check',15):icon('plus',15))+(on?(compact?'Friends':'Remove Friend'):'Add Friend'),`friend ${on?'added':''}`,on?'Remove Friend':'Add Friend');
+}
+function rich(s){
+ return s.split('```').map((piece,i)=>{
+  if(i%2)return `<pre><code>${esc(piece.replace(/^(cpp|c\+\+|js|javascript|python|sql|java|c)\s*\n/i,''))}</code></pre>`;
+  return nl(piece).replace(/`([^`]+)`/g,'<code>$1</code>').replace(/\*\*([^*]+)\*\*/g,'<strong>$1</strong>').replace(/(^|[\s>])(#[\w]+)/g,'$1<span class="hash">$2</span>');
+ }).join('');
+}
+function shell(){
+ const u=me();
+ document.body.dataset.accent=u.accent;document.body.classList.toggle('light',!!u.light);
+ const group=(name,keys)=>`<div class="nav-group"><div class="eyebrow">${name}</div>${keys.map(k=>btn('nav',k,icon(k,19)+`<span>${esc(pages[k])}</span>`,current===k?'active':'','',current===k?'aria-current="page"':'')).join('')}</div>`;
+ $('#rail').innerHTML=`<div class="brand">${btn('nav','dashboard','<img src="./assets/mark.svg" width="38" height="38" alt=""><span>StudyHub<small>Campus OS</small></span>')}${ib('drawer','','close','Close menu','mobile')}</div>
+ <nav>${group('Workspace',['dashboard','feed','friends','discuss'])}${group('Academics',['vault','labs','calendar','grades'])}${group('Campus',['lost','mess','profile'])}</nav>
+ <div class="rail-card panel"><div class="between"><span class="eyebrow">JUET Guna ID</span>${icon('profile',17)}</div>${author(u,esc(u.branch)+' · '+esc(u.roll||'Year '+u.year),36)}${socials(u)}</div>`;
+ $('#top').innerHTML=`${ib('drawer','','menu','Open menu','mobile')}<h1>${esc(pages[current])}</h1>
+ ${btn('open','palette',icon('search',17)+'<span>Search StudyHub…</span><kbd>'+(navigator.platform.includes('Mac')?'⌘ K':'Ctrl K')+'</kbd>','trigger','Search StudyHub')}
+ ${typeof Cloud==='undefined'?'':Cloud.syncTag()}${socials(u,'top-social')}<div class="top-tools">${ib('open','privacy','shield','Permissions & Privacy')}${ib('accent','','theme','Change accent colour','paint')}${ib('light','','sun',u.light?'Use dark theme':'Use light theme','theme-mode')}</div>
+ <div class="chip">${avatar(u,34)}${btn('open','accountMenu',`<span>${esc(u.name.split(' ')[0])}</span>${icon('down',14)}`,'','Profile and accounts')}</div>`;
+}
+function draw(){
+ const keep=current==='feed'&&main.dataset.owner===data.active&&main.dataset.page==='feed'?$('#composer'):null;
+ shell();main.dataset.page=current;main.dataset.owner=data.active;
+ main.innerHTML=views[current]();
+ if(keep&&$('#composer'))$('#composer').replaceWith(keep);
+ if(overlay)paintModal();
+ if(current==='profile')Studio.refresh();
+}
+function commit(msg=''){if(save()){draw();if(msg)toast(msg);return true}return false}
+function drawer(on){
+ document.body.classList.toggle('drawer',on);
+ if(on)$('#rail .active')?.focus();else if(matchMedia('(max-width: 960px)').matches)$('#top .mobile')?.focus();
+}
+function nav(key,id=''){
+ closeAll();drawer(false);
+ const hash='#'+key+(id?'/'+id:'');
+ if(location.hash!==hash)location.hash=hash;else route();
+}
+function route(){
+ Studio.dispose();
+ // A history change already supplies the destination. Never rewrite its fragment.
+ overlay=null;backStack=[];if(modal.open)modal.close();drawer(false);
+ const [key,id]=location.hash.slice(1).split('/');
+ current=Object.hasOwn(pages,key)?key:'dashboard';
+ document.title=pages[current]+' · StudyHub - Campus OS (JUET Guna)';
+ draw();window.scrollTo(0,0);main.focus({preventScroll:true});
+ if(!id)return;
+ const kind=({feed:post(id)&&'post',discuss:thread(id)&&'thread',friends:who(id)&&'peer',vault:find(data.notes,id)&&'resource'})[current];
+ if(kind)openModal(kind,id,true);
+ else if(!live()&&id.includes('_')&&typeof Cloud!=='undefined')Cloud.action('home');
+ else toast('This item is unavailable.');
+}
+function openModal(kind,id='',deep=false){
+ if(Studio.active())return;
+ Studio.pause();
+ if(overlay){rememberReplies();backStack.push(overlay)}
+ overlay={kind,id,deep};paintModal(true);
+}
+// Keep the current reply when votes, branch toggles or student profiles repaint the dialog.
+const replyInputs='form[data-form="reply"] textarea, form[data-form="comment"] input[name="body"]';
+const draftKey=el=>el.form.elements.namedItem('parent')?.value||'root';
+function rememberReplies(){
+ if(!overlay)return;
+ overlay.drafts??={};
+ for(const el of $$(replyInputs,modal))overlay.drafts[draftKey(el)]=el.value;
+}
+function paintModal(fresh=false){
+ if(!fresh)rememberReplies();
+ const pos=fresh?0:modal.scrollTop;
+ const [title,html,cls='']=modalView(overlay);
+ if($('#toast',modal))document.body.append($('#toast',modal));
+ modal.className=cls;
+ modal.innerHTML=`<div class="between dialog-head"><h2 id="modal-title">${title}</h2>${ib('close','','close','Close dialog')}</div><div class="dialog-body">${html}</div>`;
+ for(const el of $$(replyInputs,modal))el.value=overlay.drafts?.[draftKey(el)]||'';
+ if(!modal.open)modal.showModal();
+ modal.scrollTop=pos;
+ if(fresh)$('[autofocus]',modal)?.focus();
+ if(overlay.kind==='privacy')Studio.refresh();
+}
+function closeModal(){
+ if(overlay?.kind==='newItem')Studio.dispose();
+ if(overlay?.deep)history.replaceState(null,'','#'+current);
+ overlay=backStack.pop()||null;
+ if(overlay)paintModal(true);else if(modal.open)modal.close();
+}
+function closeAll(){
+ Studio.dispose();
+ if(overlay?.deep||backStack.some(o=>o.deep))history.replaceState(null,'','#'+current);
+ overlay=null;backStack=[];if(modal.open)modal.close();
+}
+// Attachments are downsampled on the device before they enter localStorage.
+function imageField(url=true){
+ return `<div class="photo-field stack tight"><div class="row wrap"><label class="file-btn">${icon('image',17)}Upload Image<input aria-label="Upload image" type="file" accept="image/jpeg,image/png,image/webp" data-photo></label>
+ ${url?btn('media','openCamera',icon('camera',17)+'Take Photo','secondary'):' '}
+ ${url?'<input aria-label="Image URL" placeholder="Or paste image URL" name="imageUrl" maxlength="1500">':''}</div>
+ <input type="hidden" name="upload"><div class="preview" hidden><img referrerpolicy="no-referrer" alt="Upload preview">${ib('clearImage','','close','Remove image')}</div></div>${url?Studio.tools():''}`;
+}
+function preview(box,url){
+ const el=$('.preview',box);el.hidden=!url;
+ if(url)$('img',el).src=url;else $('img',el).removeAttribute('src');
+}
+async function loadPhoto(input){
+ const box=input.closest('.photo-field'),file=input.files[0];if(!file)return;
+ if(!['image/png','image/jpeg','image/webp'].includes(file.type)||file.size>12582912){input.value='';return toast('Choose a JPG, PNG or WebP up to 12 MB.')}
+ const token=uid();box.dataset.loading=token;
+ const remote=$('[name=imageUrl]',box);if(remote)clearTimeout(remote.delay);
+ try{
+  const img=await createImageBitmap(file);
+  const canvas=document.createElement('canvas'),limit=input.closest('form').dataset.form==='edit'?384:800;
+  const scale=Math.min(1,limit/Math.max(img.width,img.height));
+  canvas.width=Math.max(1,Math.round(img.width*scale));canvas.height=Math.max(1,Math.round(img.height*scale));
+  const ctx=canvas.getContext('2d');ctx.fillStyle='#151822';ctx.fillRect(0,0,canvas.width,canvas.height);
+  ctx.drawImage(img,0,0,canvas.width,canvas.height);img.close();
+  if(box.dataset.loading!==token)return;
+  const url=canvas.toDataURL('image/jpeg',0.7);
+  $('[name=upload]',box).value=url;
+  if($('[name=imageUrl]',box))$('[name=imageUrl]',box).value='';
+  preview(box,url);
+ }catch{toast('This image could not be read. Try another photo.')}
+ finally{if(box.dataset.loading===token)delete box.dataset.loading}
+}
+function picture(url,alt){
+ return url?`<img class="picture" loading="lazy" referrerpolicy="no-referrer" src="${esc(url)}" alt="${esc(alt)}">`:'';
+}
+
+// Student identity, timelines, directory and discussions.
+function sharedPosts(id){
+ const user=who(id);
+ return data.posts.filter(p=>p.shares.includes(id)&&p.author!==id).map(p=>
+  '<small class="row">'+icon('repost',15)+esc(mine(id)?'You':user.name)+' reposted</small>'+postCard(p)).join('');
+}
+function idCard(u){
+ const self=mine(u.id);
+ return `<section class="panel id-card"><div class="between"><span class="eyebrow">JUET Guna &nbsp; / &nbsp; Student ID</span>${icon('cap',26)}</div>
+ <div class="id-main">${avatar(u,86)}<div><h2>${esc(u.name)}</h2><div>${esc(u.branch)} · Year ${esc(u.year)}</div><small>${esc(u.roll||(live()&&!self?'Private roll number':'Roll number not set'))}</small></div></div>
+ <p>${esc(campus)}</p><p class="bio">${nl(u.bio)}</p>${socials(u)}
+ <div class="id-stats">${[[u.friendCount??u.friends.length,'Friends'],[ownPosts(u.id).length,'Posts'],[karma(u.id),'Karma']].map(([v,n])=>`<div><b>${v}</b><small>${n}</small></div>`).join('')}</div>
+ ${self?btn('open','edit',icon('edit',16)+'Edit Profile &amp; Links','primary'):friendBtn(u.id)}</section>`;
+}
+function profilePage(){
+ const u=me();
+ return `<div class="two"><div class="stack">${idCard(u)}${Studio.privacy()}<section class="panel block stack">${typeof Cloud==='undefined'?'':Cloud.panel()}
+ ${live()?'':`<div class="stack">${heading('Local accounts')}
+ <div>${esc(u.email)}<small>Demo sign-in on this device</small></div>
+ ${btn('open','accounts',icon('user')+'Switch account / Sign up','secondary')}
+ ${btn('open','reset','Reset Demo Data','text-btn quiet')}</div>`}
+ ${btn('light','',icon('sun',16)+(u.light?'Use dark theme':'Use light theme'),'secondary')}
+ </section></div>
+ <div class="stack"><section class="panel block stack">${heading('Social links',ib('open','edit','edit','Edit profile and links'))}
+ <p class="muted">Unconfigured icons open the platform home page. Add a profile URL to personalise them.</p>
+ ${Object.entries(services).map(([k,[label,home]])=>external(u.links[k]||home,icon(k)+`<span>${label}</span><small>${esc(u.links[k]?new URL(u.links[k]).hostname:'Default')}</small>`+icon('external',15),label,'service')).join('')}</section></div></div>
+ <div class="stack sub-section">${heading('My posts')}${sharedPosts(u.id)+ownPosts(u.id).map(p=>postCard(p)).join('')||blank('No posts yet','Create your first post in Campus Feed.')}</div>`;
+}
+function editProfile(){
+ const u=me();
+ return form('edit',`<div class="row wrap">${avatar(u,54)}${imageField(false)}</div>
+ ${u.photo?'<label class="row"><input name="remove" type="checkbox"> Restore default avatar</label>':''}
+ <div class="two form-grid">${field('Name','name',u.name,'required maxlength="50"')}${field(live()?'Roll number (private)':'Roll number','roll',u.roll,'maxlength="24"')}
+ ${field('Branch','branch',u.branch,'required maxlength="45"')}${select('Year','year',[1,2,3,4,5,6],u.year)}</div>
+ ${area('Bio','bio',u.bio,'maxlength="380" rows="3"')}${field('Skills, separated by commas','skills',u.skills.join(', '),'maxlength="140"')}
+ <h3>Social profiles</h3><small>Paste full URLs or omit https://. Blank fields use the platform home page.</small>
+ ${Object.entries(services).map(([k,[label,home]])=>field(label,k,u.links[k]||'',`placeholder="${home}…" maxlength="1000" inputmode="url"`)).join('')}`,'Save changes');
+}
+function composer(){
+ return `<form data-form="post" id="composer" class="panel block stack">
+ <div class="row start">${avatar(me(),42)}<textarea name="body" rows="3" maxlength="4000" aria-label="Write a post" placeholder="What’s happening on campus, ${esc(me().name.split(' ')[0])}?"></textarea></div>
+ ${imageField()}${live()?'<small>Visible to all verified StudyHub accounts.</small>':''}<div class="between"><select name="tag" aria-label="Post category">${opts(categories,'Update')}</select>
+ <button type="submit" class="primary">Post ${icon('arrow',16)}</button></div></form>`;
+}
+function postCard(p,context=''){
+ const u=who(p.author),compact=context==='home',expanded=context==='detail';
+ const act=(a,i,count,label,on)=>btn(a,p.id,icon(i,17)+`<span>${count}</span>`,on?'engaged':'',label,`aria-pressed="${!!on}"`);
+ return `<article class="panel post block">
+ <div class="between post-head">${author(u,esc(u.branch)+' · '+timeLabel(p.time))}
+ ${compact?'':socials(u,'post-social')}${mine(p.author)?ib('openDelete',p.id,'trash','Delete post'):friendBtn(p.author,true)}</div>
+ ${p.tag==='Update'?'':tag(p.tag,'purple')}<div class="copy">${rich(p.body)}</div>
+ ${picture(p.image,`Post by ${u.name}`)}${Studio.playback(p.audio)}
+ <div class="actions">
+ ${act('heart','heart',p.likes+p.hearts.length,'Like',p.hearts.includes(data.active))}
+ ${btn('comments',p.id,icon('comment',17)+p.replies.length,'','Comments')}
+ ${act('repost','repost',p.boosts+p.shares.length,'Repost',p.shares.includes(data.active))}
+ ${ib('share','feed/'+p.id,'share','Share post')}
+ ${act('savePost','bookmark','','Bookmark',me().saved.includes(p.id))}</div>
+ ${expanded?`<section class="stack replies"><h3>Comments · ${p.replies.length}</h3>${p.replies.map(r=>`<div>${author(who(r.author),timeLabel(r.time),30)}<div class="copy">${rich(r.body)}</div></div>`).join('')}
+ <form data-form="comment" data-id="${p.id}" class="row"><input name="body" aria-label="Comment" placeholder="Add a comment…" required maxlength="1200"><button class="primary">Reply</button></form></section>`:''}</article>`;
+}
+function feed(){
+ const list=data.posts.filter(p=>ui.feed==='Friends Only'?isFriend(p.author):ui.feed==='Bookmarks'?me().saved.includes(p.id):true);
+ const boosted=ui.feed==='For You'?list.filter(p=>p.shares.includes(data.active)):[];
+ return `<div class="narrow stack">${tabs('feed',['For You','Friends Only','Bookmarks'],ui.feed)}
+ ${composer()}${[...boosted,...list.filter(p=>!boosted.includes(p))].map(p=>(boosted.includes(p)?`<small class="row">${icon('repost',15)}You reposted</small>`:'')+postCard(p)).join('')||blank('No posts in this view',ui.feed==='For You'?'Share the first update with your campus.':ui.feed==='Friends Only'?'Add friends in the directory to see their posts.':'Bookmark a post to see it here.')}</div>`;
+}
+function directory(){
+ return `<div class="stack">${searchBox('peerQuery','Search name, branch, year or skill…')}
+ ${tabs('directory',['All Students','My Friends','Top Contributors Leaderboard'],ui.directory)}
+ <div id="results" class="cards">${peerResults()}</div></div>`;
+}
+function peerResults(){
+ const ranked=ui.directory.startsWith('Top');
+ const peers=data.people.filter(u=>(ranked||!mine(u.id))&&(ui.directory!=='My Friends'||isFriend(u.id)));
+ if(ranked)peers.sort((a,b)=>karma(b.id)-karma(a.id));
+ return peers.map((u,i)=>{
+ if(!contains([u.name,u.branch,'Year '+u.year,u.roll,...u.skills].join(' '),ui.peerQuery))return '';
+ return `<article class="panel block student stack"><div class="between">${author(u,'',46)}${ranked?tag('#'+(i+1),'gold'):''}</div>
+ <div class="row wrap">${u.skills.map(s=>tag(s,'slate')).join('')}</div>
+ <p class="muted">${esc(u.bio)}</p>${socials(u)}
+ <div class="between"><small class="row">${icon('star',15)}${karma(u.id)} karma</small>${friendBtn(u.id)||tag('You')}</div></article>`;
+ }).join('')||blank('No students found',live()&&data.people.length===1?'New students appear here once they verify their email.':'Try another name or skill.');
+}
+const hot=t=>score(t)/Math.pow(2+(Date.now()-t.time)/3600000,1.15);
+const compareThreads={New:(a,b)=>b.time-a.time,Top:(a,b)=>score(b)-score(a),Hot:(a,b)=>hot(b)-hot(a)};
+function voteBar(o,tid){
+ const v=o.votes[data.active],id=tid+':'+o.id;
+ return `<div class="vote">${ib('upvote',id,'upvote','Upvote',v===1?'up':'')}<b>${score(o)}</b>${ib('downvote',id,'downvote','Downvote',v===-1?'down':'')}</div>`;
+}
+function threadCard(t,full=false){
+ return `<article class="panel block thread">${voteBar(t,t.id)}<div class="grow">
+ <div class="row wrap meta">${tag('r/'+t.channel)}${t.flair?tag(t.flair,'purple'):''}${peerName(who(t.author))}${timeLabel(t.time)}</div>
+ ${btn('thread',t.id,esc(t.title),'thread-title')}<div class="copy ${full?'':'clip'}">${rich(t.body)}</div>
+ <div class="row"><button data-action="thread" data-id="${t.id}" class="text-btn">${icon('comment',16)}${t.comments.length} comments</button>${btn('share','discuss/'+t.id,icon('share',15)+'Share','text-btn')}</div></div></article>`;
+}
+function forum(){
+ return `<div class="stack">${tabs('channel',['All',...channels.map(c=>'r/'+c)],ui.channel,'wrap-tabs')}
+ <div class="between">${tabs('sort',['Hot','New','Top'],ui.sort)}${addBtn('newThread','New Thread')}</div>
+ ${data.threads.filter(t=>ui.channel==='All'||ui.channel==='r/'+t.channel).sort(compareThreads[ui.sort]).map(t=>threadCard(t)).join('')||blank('No discussions yet','Start a new thread in this channel.')}</div>`;
+}
+function replyForm(t,parent=''){
+ return `<form class="stack tight" data-form="reply" data-id="${t.id}"><input type="hidden" name="parent" value="${parent}">
+ <textarea name="body" aria-label="${parent?'Nested reply':'Reply to thread'}" placeholder="${parent?'Reply to this comment…':'Join the discussion…'}" maxlength="4000" required rows="2"></textarea>
+ <div class="row">${parent?btn('cancelReply','','Cancel','secondary'):''}<button class="primary">Post reply</button></div></form>`;
+}
+function commentTree(t,parent='',depth=0){
+ return t.comments.filter(c=>c.parent===parent).map(c=>{
+  const hidden=collapsed.has(c.id),isReply=overlay.reply===c.id;
+  return `<div class="comment-node ${depth>4?'flat':''}"><div class="row wrap meta">${btn('collapse',c.id,hidden?'[+]':'[–]','fold',hidden?'Expand branch':'Collapse branch')}${peerName(who(c.author))}${timeLabel(c.time)}${hidden?tag(score(c)+' votes'):''}</div>
+  ${hidden?'':`<div class="copy">${rich(c.body)}</div><div class="row">${voteBar(c,t.id)}${btn('reply',c.id,icon('comment',15)+'Reply','text-btn')}</div>
+  ${isReply?replyForm(t,c.id):''}${commentTree(t,c.id,depth+1)}`}</div>`;
+ }).join('');
+}
+function threadDetail(t){
+ return `<div class="stack">${threadCard(t,true)}${replyForm(t)}<h3>Replies · ${t.comments.length}</h3><div>${commentTree(t)||'<small>Be the first to reply.</small>'}</div></div>`;
+}
+
+// Academic and campus tools. Shared resources are separate from personal coursework.
+function vault(){
+ return `<div class="stack"><div class="between wrap">${searchBox('noteQuery','Search resources…')}${addBtn('newNote','Upload/Add Resource')}</div>
+ <div class="row wrap filters">${select('Subject','subject',['All',...new Set([...subjects,...data.notes.map(n=>n.subject)])],ui.subject)}${select('Type','type',['All',...types],ui.type)}
+ ${btn('starred','',icon('bookmark',16)+'Bookmarked',ui.starred?'primary':'secondary')}</div>
+ <div class="cards" id="results">${noteResults()}</div></div>`;
+}
+function noteResults(){
+ return data.notes.filter(n=>(ui.subject==='All'||n.subject===ui.subject)&&(ui.type==='All'||n.type===ui.type)&&(!ui.starred||me().saved.includes(n.id))&&contains([n.subject,n.type,n.title,n.text].join(' '),ui.noteQuery)).map(n=>
+ `<article class="panel block note stack"><div class="between"><div class="row wrap">${tag(n.subject)}${tag(n.type,'slate')}</div>${ib('saveNote',n.id,'bookmark','Bookmark',me().saved.includes(n.id)?'engaged':'')}</div>
+ <h3>${esc(n.title)}</h3><p class="clip muted">${esc(n.text||n.url)}</p><div class="between">${peerName(who(n.author))}${btn('noteUp',n.id,icon('upvote',16)+(n.base+n.ups.length),n.ups.includes(data.active)?'up':'text-btn','Upvote resource')}</div>
+ <div class="row">${btn('resource',n.id,icon('vault',16)+'Open','secondary')}${ib('download',n.id,'download','Download notes as text')}${n.url?external(n.url,icon('external'),'Open source','icon-btn'):''}</div></article>`).join('')||blank('No matching resources','Change the filters or add a resource.');
+}
+function download(n){
+ const text=[n.title,n.subject+' · '+n.type,'',n.text,n.url].join('\n');
+ const a=document.createElement('a');
+ a.href=URL.createObjectURL(new Blob([text],{type:'text/plain;charset=utf-8'}));
+ a.download=(n.title.replace(/[^a-z0-9_-]/gi,'-').slice(0,60)||'StudyHub')+'.txt';
+ document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),5000);
+ toast('Resource text and source saved.');
+}
+function highlight(src){
+ const token=/(\/\/[^\n]*|#[^\n]*|--[^\n]*|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\b\d+\b|\b(?:if|while|else|def|void|true|false|nullptr|int|struct|class|return|for|const|let|var|function|public|include|new|select|count|from|as|group|by|having|order|join|where|insert|into|values|create|table|and|or|not|import|print|len|self|None)\b)/gi;
+ return src.split(token).map((v,i)=>i%2?`<span class="${/^([#]|\/\/|--)/.test(v)?'comment-code':/^["']/.test(v)?'string-code':/^\d/.test(v)?'num-code':'word-code'}">${esc(v)}</span>`:esc(v)).join('');
+}
+function deck(){
+ const set=[...data.cards,...me().cards];
+ if(ui.deck.length!==set.length||ui.deck.some(id=>!find(set,id)))ui.deck=set.map(c=>c.id);
+ ui.card=(ui.card+set.length)%set.length;return find(set,ui.deck[ui.card]);
+}
+function flash(){
+ const c=deck();
+ return `<div class="between"><span class="row">${tag(c.subject)}<small>${ui.card+1} of ${ui.deck.length}</small></span>${btn('shuffle','',icon('shuffle',16)+'Shuffle','text-btn')}</div>
+ ${btn('flip','',`<span class="card-inner"><span class="front"><small>QUESTION</small><strong>${esc(c.q)}</strong><small>Tap to reveal</small></span><span class="back"><small>ANSWER</small><span>${esc(c.a)}</span><small>Tap to flip back</small></span></span>`,'flash','Flip flashcard','aria-pressed="false"')}
+ <div class="between">${btn('card','-1',icon('prev',15)+'Prev','secondary')}${btn('card','1','Next'+icon('next',15),'secondary')}</div>
+ ${addBtn('newCard','Add Custom Flashcard')}`;
+}
+function labs(){
+ return `<div class="two lab-grid"><section class="stack">${heading('Lab checklist',addBtn('newLab','Add Lab'))}
+ ${tabs('lab',['All','Pending','Done'],ui.lab)}
+ ${me().labs.filter(l=>ui.lab==='All'||l.done===(ui.lab==='Done')).map(l=>`<article class="panel block stack"><div class="row wrap">${tag(l.subject)}${tag(l.lang,'slate')}${l.due?tag('Due '+l.due,'gold'):''}</div>
+ <h3 class="${l.done?'strike':''}">${esc(l.title)}</h3><div class="between">${btn('done',l.id,icon('check',16)+(l.done?'Done':'Pending'),'tag '+(l.done?'green':'gold'),'Toggle lab status',`aria-pressed="${l.done}"`)}
+ ${btn('code',l.id,icon('code',16)+'Preview code','text-btn')}</div></article>`).join('')||blank('No labs here','Add a lab or select another status.')}</section>
+ <section class="stack"><h2>Viva flashcards</h2><div id="deck" class="panel block stack">${flash()}</div></section></div>`;
+}
+const kindColor=k=>['rose','blue','gold','green'][kinds.indexOf(k)];
+function calendar(){
+ const date=asDate(ui.date),y=date.getFullYear(),m=date.getMonth(),start=(new Date(y,m,1).getDay()+6)%7,last=new Date(y,m+1,0).getDate();
+ const grid=Array.from({length:Math.ceil((last+start)/7)*7},(_,i)=>{
+  const d=i-start+1;
+  if(d<1||d>last)return '<div class="day outside"></div>';
+  const key=dateKey(new Date(y,m,d)),events=me().events.filter(e=>e.date===key).sort(byDate);
+  return btn('date',key,`<b>${d}</b><span class="dots">${events.slice(0,2).map(e=>`<span class="badge ${kindColor(e.kind)}"><span>${esc(e.title)}</span></span>`).join('')}${events.length>2?`<small>+${events.length-2}</small>`:''}</span>`,`day ${key===ui.date?'chosen':''} ${key===dateKey()?'today':''}`,`${key} · ${events.length} events`);
+ }).join('');
+ const events=me().events.filter(e=>e.date===ui.date).sort(byDate);
+ return `<div class="stack"><div class="between wrap"><div class="row">${ib('month','-1','prev','Previous month')}<h2>${fmt(date,{month:'long',year:'numeric'})}</h2>${ib('month','1','next','Next month')}</div>
+ <div class="row">${btn('date',dateKey(),'Today','secondary')}${addBtn('newEvent','Add Event')}</div></div>
+ <div class="row wrap">${kinds.map(k=>tag(k,kindColor(k))).join('')}</div>
+ <div class="panel month">${days.map(day=>`<div class="weekday">${day}</div>`).join('')}${grid}</div>
+ <div class="panel block stack">${heading(fmt(date,{weekday:'long',day:'numeric',month:'long'}))}
+ ${events.map(e=>`<div class="row event">${tag(e.kind,kindColor(e.kind))}<b>${e.time}</b><span class="grow">${esc(e.title)}</span>${ib('deleteEvent',e.id,'trash','Delete event')}</div>`).join('')||'<p class="muted">No events scheduled for this day.</p>'}</div></div>`;
+}
+function gradesFor(u){
+ const sum=fn=>u.courses.reduce((s,c)=>s+fn(c),0);
+ const credits=sum(c=>c.credits),points=sum(c=>c.credits*c.grade),total=sum(c=>c.total),attended=sum(c=>c.attended);
+ const all=credits+u.priorCredits;
+ return {sgpa:credits?(points/credits).toFixed(2):'—',cgpa:all?((points+u.priorCredits*u.priorGpa)/all).toFixed(2):'—',total,attended,attendance:percent(attended,total)};
+}
+const percent=(a,t)=>t?(100*a/t).toFixed(1).replace(/\.0$/,'')+'%':'—';
+function advice(a,t){
+ if(t===0)return 'Enter held and attended classes.';
+ // With x attended classes, 4(a+x) >= 3(t+x). With x missed, 4a >= 3(t+x).
+ const gap=4*a-3*t;
+ const n=gap>=0?Math.floor(gap/3):-gap;
+ const count=n+' '+(n===1?'class':'classes');
+ return gap>=0?`You can miss ${count} and stay at or above 75%.`:`Attend the next ${count} to reach 75%.`;
+}
+function gradeSummary(){
+ const g=gradesFor(me());
+ return `<div class="panel block stack tight"><small>Semester GPA</small><strong class="metric">${g.sgpa}</strong></div>
+ <div class="panel block stack tight"><small>Cumulative GPA</small><strong class="metric">${g.cgpa}</strong></div>
+ <div class="panel block stack tight"><small>Overall attendance · ${g.attended}/${g.total}</small><strong class="metric">${g.attendance}</strong><p>${advice(g.attended,g.total)}</p></div>`;
+}
+function grades(){
+ const u=me(),numeric='type="number" step="1" min="0" max="10000" required';
+ return `<div class="stack"><div class="grade-stats" id="grade-stats">${gradeSummary()}</div>
+ <div class="panel block stack">${heading('Previous semesters')}<div class="row wrap">${field('Credits earned','priorCredits',u.priorCredits,numeric)}
+ ${field('Previous CGPA','priorGpa',u.priorGpa,'type="number" step="0.01" min="0" max="10" required')}</div>
+ <small>Use zero credits for your first semester. Grade points use a 0–10 scale.</small></div>
+ ${heading('Current subjects',addBtn('newCourse','Add subject'))}
+ ${u.courses.map(c=>`<div class="panel block course" data-course="${c.id}">${field('Subject','name',c.name,'maxlength="60" required')}
+ ${field('Credits','credits',c.credits,'type="number" min="0" step="0.5" max="100" required')}
+ ${field('Grade','grade',c.grade,'type="number" min="0" max="10" step=".01" required')}
+ ${field('Attended','attended',c.attended,numeric)}${field('Held','total',c.total,numeric)}
+ ${ib('removeCourse',c.id,'trash','Remove subject')}
+ <p class="advice">${percent(c.attended,c.total)} · ${advice(c.attended,c.total)}</p></div>`).join('')||blank('No subjects yet','Add a subject to start tracking.')}</div>`;
+}
+function recalc(el){
+ const box=el.closest('.course'),u=me();
+ if(!box){
+  if(!el.validity.valid)return;
+  u[el.name]=+el.value;
+ }else{
+  const c=find(u.courses,box.dataset.course),inputs=$$('input',box),msg=$('.advice',box);
+  const values=Object.fromEntries(inputs.map(i=>[i.name,i.type==='number'?+i.value:i.value.trim()]));
+  const bad=inputs.some(i=>!i.validity.valid)||!values.name||values.attended>values.total;
+  msg.classList.toggle('error',bad);
+  if(bad){msg.textContent='Use valid numbers and a subject name. Attended cannot exceed held. The last valid values are saved.';return}
+  Object.assign(c,values);msg.textContent=percent(c.attended,c.total)+' · '+advice(c.attended,c.total);
+ }
+ save();$('#grade-stats').innerHTML=gradeSummary();
+}
+function lost(){
+ return `<div class="stack"><div class="between wrap">${searchBox('itemQuery','Search items and locations…')}${addBtn('newItem','Report Item')}</div>
+ ${tabs('item',['All','Lost','Found'],ui.item)}<div class="cards" id="results">${itemResults()}</div></div>`;
+}
+function itemResults(){
+ return data.items.filter(o=>(ui.item==='All'||o.type===ui.item)&&contains([o.title,o.where,o.info,o.contact].join(' '),ui.itemQuery)).map(o=>`<article class="panel block stack">${picture(o.image,o.title)}${Studio.playback(o.audio)}
+ <div class="between">${tag(o.resolved?'Resolved':o.type,o.resolved?'green':o.type==='Lost'?'rose':'blue')}${timeLabel(o.time)}</div><h3>${esc(o.title)}</h3>
+ <p class="row">${icon('lost',16)}${esc(o.where)}</p><p class="muted">${nl(o.info)}</p><p>Contact · ${esc(o.contact)}</p>
+ <div class="between">${peerName(who(o.author))}${!live()||mine(o.author)?btn('resolve',o.id,o.resolved?'Reopen':'Mark Resolved','secondary'):''}</div></article>`).join('')||blank('No matching items');
+}
+function mess(){
+ const votes=(data.voteBase||[38,29,44]).map((n,i)=>n+data.people.filter(u=>u.poll===i).length),sum=votes.reduce((a,b)=>a+b);
+ return `<div class="stack">${tabs('day',days,days[ui.day],'week')}
+ <div class="two"><section class="panel block stack">${heading(days[ui.day]+' · Annapurna',tag('Sample menu','slate'))}
+ ${menu[ui.day].map((v,i)=>`<div class="meal"><span class="tile ${['gold','blue','purple','green'][i]}">${icon('mess')}</span><div><small>${['Breakfast','Lunch','Snacks','Dinner'][i]}</small><h3>${esc(v)}</h3></div></div>`).join('')}</section>
+ <section class="panel block stack">${heading('Sunday dessert',tag('Live poll','green'))}<p class="muted">${sum} votes · Choose one option. Tap again to withdraw.</p>
+ ${desserts.map((item,i)=>{const pct=sum?Math.round(votes[i]*100/sum):0,on=i===me().poll;return btn('poll',i,`<span class="between"><span>${on?'✓ ':''}${item}</span><b>${pct}%</b></span><span class="bar"><span style="width:${pct}%"></span></span><small>${votes[i]} votes</small>`,on?'poll chosen':'poll','',`aria-pressed="${on}"`)}).join('')}
+ <small>${live()?'One vote per verified account. Totals update live.':'Demo totals include votes from accounts on this browser.'}</small></section></div></div>`;
+}
+
+// Overview, command palette and modal templates.
+function dashboard(){
+ const u=me(),g=gradesFor(u),pending=u.labs.filter(l=>!l.done).length;
+ const hour=new Date().getHours(),hello=hour<12?'morning':hour<17?'afternoon':'evening';
+ const stats=[['friends','Friends',u.friends.length,'blue'],['feed','Posts',ownPosts(u.id).length,'purple'],['labs','Pending labs',pending,'gold'],['calendar','Attendance',g.attendance,'green'],['cap','CGPA',g.cgpa,'rose']];
+ const recent=data.posts.filter(p=>isFriend(p.author)).slice(0,2);
+ const next=u.events.filter(e=>e.date>=dateKey()).sort(byDate).slice(0,3);
+ const more=(key,title)=>btn('nav',key,'View all'+icon('arrow',15),'more',title);
+ return `<section class="hero">
+ <div class="hero-date">${icon('calendar',16)}${fmt(Date.now(),{weekday:'long',day:'numeric',month:'long',year:'numeric'})}</div>
+ <h2>Good ${hello}, ${esc(u.name.split(' ')[0])}<span>.</span></h2>
+ <div class="summary">${esc(u.branch)} <i></i> Year ${esc(u.year)} <i></i> ${esc(u.roll||'JUET Guna')}</div>
+ ${socials(u)}${typeof Cloud==='undefined'?'':Cloud.badge()}<div class="place">${icon('lost',14)}JUET Guna</div>
+ </section>
+ <div class="stats">${stats.map(([key,name,value,color],i)=>btn('nav',i>2?'grades':key,`<span class="tile ${color}">${icon(key,21)}</span><span><b>${value}</b><small>${name}</small></span>`,'panel stat',name+' · '+value)).join('')}</div>
+ <div class="home-grid">
+ <section class="stack">${heading(icon('feed',20)+'Friends’ posts',more('feed','View campus feed'))}
+ ${recent.map(p=>postCard(p,'home')).join('')||blank('No recent posts from friends','Visit the directory to add friends.')}</section>
+ <div class="stack home-right">
+ <section class="panel block stack agenda">${heading(icon('calendar',19)+'Up next',more('calendar','View study calendar'))}
+ ${next.map(e=>btn('eventJump',e.date,`<span class="event-date ${kindColor(e.kind)}">${fmt(asDate(e.date),{month:'short'})}<b>${asDate(e.date).getDate()}</b></span><span class="grow"><strong>${esc(e.title)}</strong><small>${e.kind} · ${e.time}</small></span>`+icon('next',15),'event-link')).join('')||btn('open','newEvent','Add an event','secondary')}</section>
+ <section class="panel block stack trending">${heading(icon('trend',20)+'Trending',more('discuss','View discussions'))}
+ ${!data.threads.length?btn('open','newThread','Start a discussion','secondary'):[...data.threads].sort(compareThreads.Hot).slice(0,3).map(t=>btn('thread',t.id,`<span class="grow"><small>r/${t.channel}</small><strong>${esc(t.title)}</strong></span><span class="row">${icon('upvote',15)}${score(t)}</span>`,'trend-row')).join('')}</section>
+ </div></div>
+ <section class="stack sub-section">${heading('Quick actions')}<div class="quick">${Object.keys(pages).slice(1).map(k=>btn('nav',k,icon(k)+esc(pages[k]),'panel')).join('')}</div></section>`;
+}
+const views={dashboard,feed,friends:directory,discuss:forum,vault,labs,calendar,grades,lost,mess,profile:profilePage};
+function suggestions(q=''){
+ const items=[
+ ...Object.entries(pages).map(([id,t])=>[id,t,'Page',id,'']),
+ ...data.people.map(p=>['profile',p.name,'Student','friends/'+p.id,[p.roll,p.branch,p.skills.join(' ')].join(' ')]),
+ ...data.notes.map(n=>['vault',n.title,'Resource','vault/'+n.id,[n.subject,n.type,n.text].join(' ')]),
+ ...data.posts.map(p=>['feed',p.body.slice(0,90)||'Photo by '+who(p.author).name,'Post','feed/'+p.id,p.body+' '+who(p.author).name]),
+ ...data.threads.map(t=>['discuss',t.title,'Thread','discuss/'+t.id,t.channel+' '+t.body])
+ ];
+ paletteIndex=0;
+ return items.filter(([,title,type,id,more])=>contains([title,type,id,more].join(' '),q)).map(([i,title,type,id],j)=>btn('jump',id,icon(i,17)+`<span>${esc(title)}</span><small>${type}</small>`,j===0?'current':'')).join('')||blank('No results for this search');
+}
+function modalView({kind,id}){
+ const u=me();
+ switch(kind){
+ case 'privacy':return ['Device access',Studio.privacy()];
+ case 'palette':return ['Search StudyHub',`<div class="stack"><label class="searchbox">${icon('search')}<input autofocus type="search" id="cmd" placeholder="Pages, people, notes, posts or discussions…" aria-label="Search everything"></label><div id="suggestions">${suggestions()}</div><small>↑ ↓ to navigate · Enter to open · Esc to close</small></div>`,'palette'];
+ case 'cloud':return Cloud.dialog(id);
+ case 'accountMenu':return ['Your account',`<div class="stack">${author(u)}${socials(u)}${btn('nav','profile','Profile &amp; Socials','secondary')}${btn('open','edit','Edit Profile &amp; Links','secondary')}${typeof Cloud==='undefined'?'':btn('cloud','home',live()?'Account & sync':'Sign in or create account','primary')}${live()?'':btn('open','accounts','Switch account / Sign up','secondary')}</div>`];
+ case 'accounts':return ['Switch account / Sign up',`<div class="stack"><p class="muted">Local demo only. A simulated code appears here. No email is sent.</p>
+ ${data.people.filter(p=>p.email).map(p=>btn('switch',p.id,`${esc(p.name)}${mine(p.id)?' · Current':''}<small>${esc(p.email)}</small>`,'secondary wrap')).join('')}
+ ${form('signup',field('Email address','email','','type="email" required maxlength="120"')+field('Name for a new account','name','','maxlength="50"'),'Get demo code')}</div>`];
+ case 'otp':return ['Verify email',form('otp',`<p>${esc(otp.email)}</p><p class="muted">Your simulated verification code is <b>${otp.code}</b>.</p>${field('Six-digit code','code','','required autofocus inputmode="numeric" pattern="[0-9]{6}" maxlength="6"')}`,'Verify &amp; switch')];
+ case 'reset':return ['Reset demo data?',`<div class="stack"><p>This restores the original sample content and removes all StudyHub accounts, photos, entries and changes saved in this browser. This cannot be undone.</p><div class="form-end">${btn('close','','Cancel','secondary')}${btn('confirmReset','','Reset Demo Data','danger')}</div></div>`];
+ case 'edit':return ['Edit Profile &amp; Links',editProfile()];
+ case 'peer':return ['Student profile',`<div class="stack">${idCard(who(id))}<h3>Posts</h3>${sharedPosts(id)+ownPosts(id).map(p=>postCard(p)).join('')||blank('No posts yet')}</div>`,'wide'];
+ case 'post':return ['Post &amp; comments',postCard(post(id),'detail'),'wide'];
+ case 'delete':return ['Delete your post?',`<div class="stack"><p>This will remove the post and its comments.</p><div class="form-end">${btn('close','','Cancel','secondary')}${btn('deletePost',id,'Delete post','danger')}</div></div>`];
+ case 'copy':return ['Share link',`<p>${live()?'Share this link with a verified StudyHub user.':'Copy the address below. Local entries are only available in the same browser.'}</p><input readonly autofocus value="${esc(id)}" aria-label="Share link">`];
+ case 'thread':return ['Discussion',threadDetail(thread(id)),'wide'];
+ case 'newThread':return ['New Thread',form('newThread',select('Channel','channel',channels.map(c=>'r/'+c),ui.channel)+field('Title','title','','required maxlength="155"')+area('Body','body','','rows="6" required maxlength="7000" placeholder="Use **bold**, `inline code` or triple backticks for a code block."')+field('Flair (optional)','flair','','maxlength="25"'),'Create thread')];
+ case 'resource':{
+ const n=find(data.notes,id);return ['Study resource',`<div class="stack"><div class="row">${tag(n.subject)}${tag(n.type,'slate')}</div><h2>${esc(n.title)}</h2><div class="copy">${rich(n.text)}</div>
+ <div class="row wrap">${n.url?external(n.url,icon('external',16)+'Open source','Open source','primary'):''}${btn('download',n.id,icon('download')+'Download text','secondary')}</div></div>`]}
+ case 'newNote':return ['Upload/Add Resource',form('newNote',field('Title','title','','required maxlength="120"')+`<div class="two form-grid">${select('Subject','subject',subjects,ui.subject)}${select('Type','type',types,ui.type)}</div>`+field('Source link (optional)','url','','placeholder="https://…" maxlength="1500"')+area('Description or study text','text','','rows="5" maxlength="60000"')+'<label>Import a text file (.txt or .md)<input type="file" id="textFile" accept=".txt,.md,text/plain,text/markdown"></label><small>Include a source link or text. Download saves the text and source URL.</small>','Add resource')];
+ case 'newLab':return ['Add Lab',form('newLab',field('Title','title','','required maxlength="125"')+select('Subject','subject',subjects)+select('Language','lang',['C++','C','Python','Java','SQL','JavaScript','Other'])+field('Due date (optional)','due','','type="date"')+area('Source code','code','','required rows="8" maxlength="40000" spellcheck="false"'),'Save lab')];
+ case 'code':{const l=find(u.labs,id);return ['Code preview',`<div class="stack"><h3>${esc(l.title)}</h3><div>${tag(l.lang)}</div><pre><code>${highlight(l.code)}</code></pre></div>`,'wide']}
+ case 'newCard':return ['Add Custom Flashcard',form('newCard',select('Subject','subject',subjects)+area('Question','q','','required maxlength="160"')+area('Answer','a','','required maxlength="340" rows="4"'),'Add card')];
+ case 'newEvent':return ['Add Event',form('newEvent',field('Event name','title','','required maxlength="100"')+select('Type','kind',kinds)+field('Date','date',ui.date,'required type="date" min="1900-01-01" max="2200-12-31"')+field('Time','time','10:00','type="time" required'),'Save event')];
+ case 'newCourse':return ['Add subject',form('newCourse',field('Subject','name','','required maxlength="60"')+`<div class="two form-grid">${field('Credits','credits',3,'type="number" step="0.5" required min="0" max="100"')}${field('Grade points','grade',8,'type="number" step="0.01" required min="0" max="10"')}${field('Classes attended','attended',0,'type="number" required min="0" max="10000"')}${field('Classes held','total',0,'type="number" required min="0" max="10000"')}</div>`,'Add subject')];
+ case 'newItem':return ['Report Item',form('newItem',(live()?'<small>All verified accounts can see this report, including the contact details. Only share information you want others to see.</small>':'')+select('Status','type',['Lost','Found'],ui.item)+field('Item','title','','required maxlength="100"')+field('Location','where','','required maxlength="100"')+area('Description','info','','maxlength="500"')+field('Contact information','contact','','required maxlength="150"')+imageField(),'Report item')];
+ }
+}
+
+// All controls use delegated events so dynamically rendered content remains interactive.
+function switchTo(id){
+ data.active=id;restoreView();otp=null;collapsed.clear();
+ if(save()){closeAll();nav('dashboard');toast('Signed in as '+me().name)}
+}
+async function share(target){
+ const url=location.href.split('#')[0]+'#'+target;
+ try{await navigator.clipboard.writeText(url);toast(live()?'Campus link copied':'Link copied. New entries are local to this browser.')}
+ catch{
+ const area=document.createElement('textarea');area.value=url;(modal.open?modal:document.body).append(area);area.select();
+ let ok=false;try{ok=document.execCommand('copy')}catch{}area.remove();
+ if(ok)toast('Link copied');else openModal('copy',url);
+ }
+}
+function handle(action,id,el){
+ const u=me();
+ if(live()&&(['switch','confirmReset'].includes(action)||(action==='open'&&['accounts','reset','otp'].includes(id))))return;
+ switch(action){
+ case 'cloud':return Cloud.action(id);
+ case 'media':return Studio.action(id,el);
+ case 'light':u.light=!u.light;return commit(u.light?'Light theme':'Dark theme');
+ case 'drawer':return drawer(!document.body.classList.contains('drawer'));
+ case 'nav':return nav(id);
+ case 'open':return openModal(id);
+ case 'close':return closeModal();
+ case 'peer':if(mine(id))return nav('profile');if(overlay?.kind==='peer'&&overlay.id===id)return closeModal();return openModal('peer',id);
+ case 'jump':return nav(...id.split('/'));
+ case 'accent':u.accent=(u.accent+1)%4;return commit(['Ocean blue','Lavender','Mint','Sunset'][u.accent]+' accent');
+ case 'choose':{
+ const [key,value]=id.split(':');ui[key]=key==='day'?days.indexOf(value):value;return draw()}
+ case 'friend':
+ if(mine(id))return;
+ flip(u.friends,id);return commit((isFriend(id)?'Added ':'Removed ')+who(id).name+(isFriend(id)?' as a friend':' from friends'));
+ case 'savePost':case 'saveNote':flip(u.saved,id);return commit(u.saved.includes(id)?'Bookmarked':'Bookmark removed');
+ case 'heart':flip(post(id).hearts,u.id);return commit();
+ case 'repost':flip(post(id).shares,u.id);return commit(post(id).shares.includes(u.id)?'Reposted to For You':'Repost removed');
+ case 'comments':
+ if(overlay?.kind==='post'&&overlay.id===id){$('.replies input',modal)?.focus();return}
+ openModal('post',id);$('.replies input',modal)?.focus();return;
+ case 'openDelete':return openModal('delete',id);
+ case 'deletePost':
+ if(!mine(post(id).author))return;
+ data.posts=data.posts.filter(p=>p.id!==id);for(const p of data.people)p.saved=p.saved.filter(x=>x!==id);
+ closeAll();return commit('Post deleted');
+ case 'clearImage':{
+ const box=el.closest('.photo-field');delete box.dataset.loading;clearTimeout($('[name=imageUrl]',box)?.delay);$$('input',box).forEach(i=>i.value='');return preview(box,'')}
+ case 'share':return share(id);
+ case 'thread':
+ if(overlay?.kind==='thread'&&overlay.id===id){$('form textarea',modal).focus();return}
+ return openModal('thread',id);
+ case 'reply':overlay.reply=id;paintModal();$$('textarea',modal).at(-1)?.focus();return;
+ case 'cancelReply':overlay.reply=null;return paintModal();
+ case 'collapse':if(collapsed.has(id))collapsed.delete(id);else collapsed.add(id);return paintModal();
+ case 'upvote':case 'downvote':{
+ const [tid,cid]=id.split(':'),t=thread(tid),target=tid===cid?t:find(t.comments,cid),v=action==='upvote'?1:-1;
+ target.votes[u.id]=target.votes[u.id]===v?0:v;return commit()}
+ case 'starred':ui.starred=!ui.starred;return draw();
+ case 'noteUp':flip(find(data.notes,id).ups,u.id);return commit();
+ case 'download':return download(find(data.notes,id));
+ case 'resource':case 'code':return openModal(action,id);
+ case 'done':{const l=find(u.labs,id);l.done=!l.done;return commit(l.done?'Lab completed':'Marked pending')}
+ case 'flip':el.setAttribute('aria-pressed',el.classList.toggle('flipped'));return;
+ case 'card':ui.card+=Number(id);$('#deck').innerHTML=flash();return;
+ case 'shuffle':{
+ const first=deck().id;
+ for(let i=ui.deck.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[ui.deck[i],ui.deck[j]]=[ui.deck[j],ui.deck[i]]}
+ ui.card=ui.deck[0]===first?1:0;$('#deck').innerHTML=flash();return toast('Deck shuffled')}
+ case 'date':ui.date=id;return draw();
+ case 'month':{const d=asDate(ui.date);d.setDate(1);d.setMonth(d.getMonth()+Number(id));ui.date=dateKey(d);return draw()}
+ case 'eventJump':ui.date=id;return nav('calendar');
+ case 'deleteEvent':u.events=u.events.filter(e=>e.id!==id);return commit('Event deleted');
+ case 'removeCourse':u.courses=u.courses.filter(c=>c.id!==id);return commit('Subject removed');
+ case 'resolve':{const o=find(data.items,id);if(!o||(live()&&!mine(o.author)))return;o.resolved=!o.resolved;return commit(o.resolved?'Item resolved':'Report reopened')}
+ case 'poll':u.poll=u.poll===+id?-1:+id;return commit(u.poll===-1?'Vote withdrawn':'Vote saved');
+ case 'switch':return switchTo(id);
+ case 'confirmReset':try{localStorage.removeItem(KEY+'.views')}catch{toast('Could not reset preferences. Check local storage.');return}data=seed();return switchTo('om');
+ }
+}
+function submit(formEl){
+ const kind=formEl.dataset.form,target=formEl.dataset.id,u=me(),time=Date.now(),id=(live()?u.id+'_':'')+uid(),author=u.id;
+ if(kind==='cloud')return Cloud.submitForm(formEl);
+ if(live()&&['signup','otp'].includes(kind))return;
+ if(formEl.querySelector('[data-loading]'))return toast('Stop recording and wait for the preview before submitting.');
+ const f=Object.fromEntries([...new FormData(formEl)].filter(([,v])=>typeof v==='string').map(([k,v])=>[k,v.trim()]));
+ if($$('[required]',formEl).some(i=>!i.value.trim()))return toast('Fill in all required fields.');
+ const image=f.upload||normalise(f.imageUrl||'');
+ if(f.imageUrl&&!f.upload){
+  const box=$('.photo-field',formEl),img=$('.preview img',box);
+  clearTimeout(formEl.elements.namedItem('imageUrl').delay);
+  if(img.src!==image)preview(box,image);
+  if(!img.complete)return toast('The image is loading. Submit again when its preview appears.');
+  if(!img.naturalWidth)return toast('This image did not load. Use a direct link to an image or upload it.');
+ }
+ let msg='',keep=false;
+ switch(kind){
+ case 'signup':{
+ const email=f.email.toLowerCase();
+ if(!data.people.some(p=>p.email===email)&&!f.name)return toast('Enter your name for the new account.');
+ otp={email,name:f.name,code:String(100000+Math.floor(Math.random()*900000))};
+ return openModal('otp')}
+ case 'otp':{
+ if(!otp||otp.code!==f.code)return toast('The demo code does not match.');
+ let p=data.people.find(p=>p.email===otp.email);
+ if(!p){p=account(id,otp.name,otp.email);data.people.push(p)}
+ return switchTo(p.id)}
+ case 'edit':{
+ const links=Object.fromEntries(Object.keys(services).map(k=>[k,normalise(f[k])]));
+ Object.assign(u,{name:f.name,branch:f.branch,year:+f.year,bio:f.bio,roll:f.roll,skills:f.skills.split(',').map(x=>x.trim()).filter(Boolean),links,photo:f.remove?'':f.upload||u.photo});
+ msg='Profile updated';break}
+ case 'post':
+ if(!image&&!f.audio&&!f.body)return toast('Add text, a photo or a voice note to post.');
+ data.posts.unshift({id,author,time,body:f.body,tag:f.tag,image,audio:f.audio||'',likes:0,boosts:0,hearts:[],shares:[],replies:[]});
+ ui.feed='For You';msg=live()?'Post added':'Post published locally';break;
+ case 'comment':post(target).replies.push({id,author,time,body:f.body});keep=true;break;
+ case 'newThread':
+ data.threads.unshift({id,author,time,channel:f.channel.slice(2),title:f.title,body:f.body,flair:f.flair,base:0,votes:{},comments:[]});
+ ui.channel=f.channel;ui.sort='New';msg='Thread created';break;
+ case 'reply':
+ thread(target).comments.push({id,author,time,parent:f.parent,body:f.body,base:0,votes:{}});
+ overlay.reply=null;keep=true;msg='Reply added';break;
+ case 'newNote':
+ if(!f.url&&!f.text)return toast('Add a source link or study text.');
+ data.notes.unshift({id,author,time,title:f.title,type:f.type,subject:f.subject,text:f.text,url:normalise(f.url),ups:[],base:0});
+ Object.assign(ui,{type:'All',subject:'All',noteQuery:'',starred:false});msg='Resource added';break;
+ case 'newLab':u.labs.unshift({...f,id,done:false});ui.lab='All';msg='Lab added';break;
+ case 'newCard':u.cards.push({id,...f});ui.deck=[];ui.card=data.cards.length+u.cards.length-1;msg='Flashcard added';break;
+ case 'newEvent':u.events.push({id,...f});ui.date=f.date;msg='Event added';break;
+ case 'newCourse':{
+ if(+f.attended>+f.total)return toast('Attended classes cannot exceed held classes.');
+ u.courses.push({id,name:f.name,credits:+f.credits,grade:+f.grade,attended:+f.attended,total:+f.total});msg='Subject added';break}
+ case 'newItem':
+ data.items.unshift({id,author,time,title:f.title,type:f.type,where:f.where,info:f.info,contact:f.contact,image,audio:f.audio||'',resolved:false});
+ ui.item='All';ui.itemQuery='';msg='Item reported';break;
+ default:return;
+ }
+ if(!save())return;
+ if(kind==='post')formEl.remove();
+ if(keep&&formEl.elements)formEl.elements.namedItem('body').value='';
+ if(!keep&&modal.open)closeAll();
+ rememberView();
+ draw();
+ if(kind==='comment')modal.scrollTop=modal.scrollHeight;
+ if(msg)toast(msg);
+}
+document.addEventListener('click',e=>{
+ if(e.target.matches?.('.skip')){e.preventDefault();main.focus();return}
+ const el=e.target.closest('[data-action]');
+ if(el){
+  const {action,id}=el.dataset;handle(action,id,el);
+  if(['choose','starred','card','shuffle','date','month','eventJump'].includes(action))rememberView();
+ }
+});
+document.addEventListener('submit',e=>{
+ e.preventDefault();try{submit(e.target)}catch(err){toast(err.message);if(!(err instanceof Error&&err.message.includes('web address')))throw err}
+});
+document.addEventListener('input',e=>{
+ const el=e.target;
+ if(el.id==='cmd')$('#suggestions').innerHTML=suggestions(el.value);
+ if(el.dataset.search){ui[el.dataset.search]=el.value;$('#results').innerHTML=({peerQuery:peerResults,noteQuery:noteResults,itemQuery:itemResults})[el.dataset.search]()}
+ if(el.name==='imageUrl'){
+ const box=el.closest('.photo-field');
+ if(el.value){delete box.dataset.loading;$('[name=upload]',box).value='';$('[data-photo]',box).value=''}
+ clearTimeout(el.delay);
+ el.delay=setTimeout(()=>{try{preview(box,normalise(el.value))}catch{preview(box,'')}},300);
+ }
+ if(current==='grades'&&el.tagName==='INPUT'&&main.contains(el))recalc(el);
+});
+document.addEventListener('change',async e=>{
+ const el=e.target;
+ if(el.closest('.filters')){ui[el.name]=el.value;$('#results').innerHTML=noteResults();rememberView()}
+ if(el.dataset.search)rememberView();
+ if(el.matches('[data-photo]'))await loadPhoto(el);
+ if(el.matches('[data-fallback]'))await Studio.fallback(el);
+ if(el.id==='textFile'&&el.files[0]){
+ const file=el.files[0];
+ if(file.size>60000||!/\.(txt|md)$/i.test(file.name)){el.value='';return toast('Choose a .txt or .md file under 60 KB.')}
+ el.dataset.loading='yes';try{el.form.elements.text.value=await file.text()}catch{toast('Unable to read the file.')}finally{delete el.dataset.loading}
+ }
+});
+document.addEventListener('error',e=>{
+ const el=e.target;if(el.tagName!=='IMG')return;
+ if(el.matches('.picture'))el.replaceWith(Object.assign(document.createElement('small'),{textContent:'Image unavailable. Check the source or connection.'}));
+ if(el.closest('.preview')){el.closest('.preview').hidden=true;toast('Unable to preview this image. Check the link.')}
+},true);
+document.addEventListener('keydown',e=>{
+ if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){
+ if(Studio.active()){e.preventDefault();return}
+ e.preventDefault();if(overlay?.kind==='palette')closeModal();else openModal('palette');return;
+ }
+ if(e.key==='Escape'&&!modal.open&&document.body.classList.contains('drawer'))drawer(false);
+ if(overlay?.kind!=='palette'||e.target.id!=='cmd')return;
+ const options=$$('#suggestions button');if(!options.length)return;
+ if(e.key==='Enter'){e.preventDefault();options[paletteIndex].click()}
+ if(['ArrowUp','ArrowDown'].includes(e.key)){
+ e.preventDefault();options[paletteIndex].classList.remove('current');
+ paletteIndex=(paletteIndex+(e.key==='ArrowUp'?-1:1)+options.length)%options.length;
+ options[paletteIndex].classList.add('current');options[paletteIndex].scrollIntoView({block:'nearest'});
+ }
+});
+modal.addEventListener('close',()=>{if($('#toast',modal))document.body.append($('#toast',modal))});
+modal.addEventListener('cancel',e=>{e.preventDefault();closeModal()});
+modal.addEventListener('click',e=>{
+ if(e.target!==modal)return;
+ const r=modal.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)closeModal();
+});
+Studio.init();
+window.addEventListener('hashchange',route);
+window.addEventListener('storage',e=>{
+ if(live()||e.key!==KEY||!e.newValue||e.newValue===previous)return;
+ const next=JSON.parse(e.newValue);
+ if(next.active!==data.active||overlay){closeAll();ui=defaults()}
+ const changed=next.active!==data.active;previous=e.newValue;data=next;if(changed)restoreView();draw();
+});
+route();
+if(typeof Cloud!=='undefined')Cloud.init();
+if('serviceWorker' in navigator&&['http:','https:'].includes(location.protocol)){
+ const manifest=document.createElement('link');manifest.rel='manifest';manifest.href='./manifest.json';document.head.append(manifest);
+ if(window.isSecureContext)navigator.serviceWorker.register('./sw.js').catch(()=>toast('Offline cache unavailable. The app still works online.'));
+}
