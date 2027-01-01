@@ -10,16 +10,21 @@ const documents=new Map(),fireWatch=new Set();
 const numberFor=id=>id==='alice'?'6000000000':'7000000000';
 documents.set('users/alice',{isCreator:true});
 const snapshotDoc=key=>({ref:key,id:key.split('/').at(-1),data:()=>structuredClone(documents.get(key)),exists:()=>documents.has(key)});
+let msgSequence=0;
 const sdk=offline=>{
  function read(src){
-  const {path,where,cap}=typeof src==='string'?{path:src}:src;
-  return {docs:[...documents.keys()].filter(k=>k.slice(0,k.lastIndexOf('/'))===path&&(!where||documents.get(k)[where.field]===where.value)).slice(0,cap).map(snapshotDoc)};
+  const {path,where,cap,ordering}=typeof src==='string'?{path:src}:src;
+  if(path.split('/').length%2===0)return snapshotDoc(path);
+  const keys=[...documents.keys()].filter(k=>k.slice(0,k.lastIndexOf('/'))===path&&(!where||documents.get(k)[where.field]===where.value));
+  if(ordering)keys.sort((a,b)=>documents.get(b)[ordering]-documents.get(a)[ordering]);
+  return {docs:keys.slice(0,cap).map(snapshotDoc)};
+ 
  }
  function writeBatch(){
   const queue=[];
   return {
    get:async key=>snapshotDoc(key),
-   set:(k,d,opt)=>queue.push(()=>documents.set(k,opt?.merge?{...documents.get(k),...d}:d)),
+   set:(k,d,opt)=>queue.push(()=>documents.set(k.path||k,opt?.merge?{...documents.get(k),...d}:d)),
    update:(k,d)=>queue.push(()=>documents.set(k,{...documents.get(k),...d})),
    delete:k=>queue.push(()=>documents.delete(k)),
    async commit(){queue.forEach(f=>f());for(const cb of fireWatch)queueMicrotask(cb)}
@@ -27,8 +32,9 @@ const sdk=offline=>{
  }
  const once=async fn=>{const batch=writeBatch();fn(batch);await batch.commit()};
  return {
-  getFirestore:()=>({}),doc:(_,key)=>key,collection:(_,key)=>key,
-  where:(field,op,value)=>({where:{field,value}}),query:(path,extra)=>({path,...extra}),limit:cap=>({cap}),
+  getFirestore:()=>({}),doc:(ref,key)=>{if(key)return key;const id='msg'+(++msgSequence);return {id,path:ref+'/'+id}},collection:(_,key)=>key,
+  serverTimestamp:()=>Date.now()+msgSequence,orderBy:ordering=>({ordering}),
+  where:(field,op,value)=>({where:{field,value}}),query:(path,...extra)=>Object.assign({path},...extra),limit:cap=>({cap}),
   getDocFromServer:async key=>{if(offline())throw Error('offline');return snapshotDoc(key)},
   getDocs:async src=>read(src),writeBatch,
   runTransaction:async(_,fn)=>{const b=writeBatch();await fn(b);await b.commit()},
@@ -36,7 +42,7 @@ const sdk=offline=>{
    let last;
    const publish=()=>{
     if(!fireWatch.has(publish))return;
-    const rows=read(src),serialized=JSON.stringify(rows.docs.map(d=>[d.id,d.data()]));
+    const rows=read(src),serialized=JSON.stringify(rows.docs?rows.docs.map(d=>[d.id,d.data()]):rows.data()||null);
     if(serialized!==last){last=serialized;cb(rows)}
    };
    fireWatch.add(publish);queueMicrotask(publish);return ()=>fireWatch.delete(publish);
@@ -44,7 +50,7 @@ const sdk=offline=>{
   setDoc:(k,d)=>once(b=>b.set(k,d)),
   updateDoc:(k,d)=>once(b=>b.update(k,d)),
   deleteDoc:k=>once(b=>b.delete(k)),
-  addDoc:(k,d)=>once(b=>b.set(k+'/rideOne',d))
+  addDoc:(k,d)=>once(b=>b.set(k+(k==='marketplaceItems'?'/listingOne':'/rideOne'),d))
  };
 };
 const valueAt=p=>p==='.info/connected'?true:p.split('/').reduce((v,k)=>v?.[k],store)??null;
@@ -111,7 +117,7 @@ function client(uid,verified=true,local=new Map(),offline=false){
   FormData:class extends Map{constructor(el){super(Object.entries(el.fields))}}
  });
  const run=s=>vm.runInContext(s,ctx);
- for(const name of ['data.js','icons.js','compat.js','media.js','curriculum.js','campus-data.js','campus-store.js','campus.js','academics.js','photo.js','cloud.js','app.js']){
+ for(const name of ['data.js','icons.js','compat.js','media.js','curriculum.js','campus-data.js','campus-store.js','campus.js','academics.js','photo.js','cloud.js','marketplace-store.js','marketplace.js','app.js']){
   const src=read(name).replace(/import\('https:[^']+firebase-firestore.js'\)/,'Promise.resolve(fireSDK)').replace("import(root+'firebase-'+k+'.js')","({app:appSDK,auth:authSDK,database:dbSDK})[k]");
   vm.runInContext(src,ctx,{filename:name});
  }
@@ -169,6 +175,45 @@ const flush=()=>new Promise(resolve=>setImmediate(resolve));
  check(!b.run('me().isCreator')&&!b.run("Campus.settings().includes('Creator panel')"),'Ordinary student has no editor');
  check(documents.get('phoneIndex/'+numberFor('bob')).uid==='bob','Mobile locked to correct UID');
  check(a.state().people.length===2&&b.state().people.length===2,'Directory sync');
+ // Two separate clients exercise the real app's listeners and UI against the test store.
+ const subCount=fireWatch.size;
+ for(const c of [a,b])c.run("current='marketplace';draw()");
+ await flush();
+ check(fireWatch.size===subCount+2,'One live listings query per open board');
+ const marketAction=async(c,key)=>{await c.run(`handle('market','${key}')`);await flush()};
+ const marketForm=async(c,key,fields)=>{c.submit('market',fields,key);await flush()};
+ const book={title:'<b>Books</b>',category:'Textbooks/Notes',price:'500',condition:'Like New',description:'Graph theory. <script>test</script>',upload:'data:image/jpeg;base64,QQ=='};
+ await marketAction(b,'new');await marketForm(b,'new',book);
+ const ref='marketplaceItems/listingOne',listing=()=>documents.get(ref);
+ check(listing().sellerUid==='bob'&&listing().phone===''&&listing().year===1&&listing().branch==='B.Tech CSE','Seller identity and default phone privacy');
+ check(a.run("Marketplace.results().includes('₹500')&&!Marketplace.results().includes('<script>')"),'New items are escaped and synced');
+ check(!b.run("Marketplace.page().includes('tab:Review')")&&a.run("Marketplace.results().includes('flag:listingOne')"),'Creator-only controls');
+ await marketAction(b,'flag:listingOne');
+ check(!b.run('overlay')&&listing().status==='Available','Ordinary student cannot open moderation controls');
+ await marketAction(a,'edit:listingOne');check(!a.run('overlay'),'Creator cannot rewrite another student’s price');
+ await marketAction(b,'edit:listingOne');await marketForm(b,'edit:listingOne',{...book,price:'345',phone:'show'});
+ check(a.run("Marketplace.results().includes('₹345')")&&listing().phone===numberFor('bob'),'Live price and opt-in phone');
+ await marketAction(a,'contact:listingOne');
+ check(a.run("Marketplace.page().includes('tel:+917000000000')"),'Call link only after seller opted in');
+ await marketForm(a,'message:listingOne~alice',{message:'Available <img> ?'});
+ await marketAction(b,'tab:Messages');
+ check(b.run("Marketplace.page().includes('Available &lt;img&gt;')"),'Seller receives escaped chat preview');
+ await marketAction(b,'thread:listingOne~alice');await marketForm(b,'message:listingOne~alice',{message:'Yes, see you on campus.'});
+ check(a.run("MarketDB.state().history.length===2&&Marketplace.page().includes('Yes, see you')"),'Private seller reply delivered');
+ await marketAction(b,'tab:My Listings');await marketAction(b,'sold:listingOne');
+ check(listing().status==='Sold'&&listing().phone===''&&a.run("Marketplace.page().includes('read-only')"),'Sale closes chat and clears number');
+ await marketAction(b,'relist:listingOne');await marketAction(a,'tab:Browse');
+ await marketAction(a,'flag:listingOne');await marketForm(a,'flag:listingOne',{});
+ check(listing().status==='Flagged'&&b.run("!Marketplace.results().includes('edit:listingOne')"),'Flagged listings cannot be edited');
+ await marketAction(a,'tab:Review');check(a.run("Marketplace.results().includes('restore:listingOne')"),'Moderation queue');
+ await marketAction(a,'restore:listingOne');await marketAction(a,'tab:Browse');
+ check(listing().status==='Available'&&a.run("Marketplace.results().includes('₹345')"),'Restore reviewed item');
+ await marketAction(a,'delete:listingOne');await marketForm(a,'delete:listingOne',{});
+ check(!listing()&&b.run("!Marketplace.results().includes('₹345')"),'Creator removes a listing from the seller feed');
+ await marketAction(b,'new');await marketForm(b,'new',book);
+ for(const c of [a,b])c.run("current='dashboard';draw()");
+ check(fireWatch.size===subCount,'Leaving Marketplace detaches all related listeners');
+ 
  for(const c of [a,b])for(const page of c.run('Object.keys(views)')){
   const html=c.run(`current='${page}';draw();main.innerHTML`);check(!/undefined|NaN/.test(html),'Render fresh '+page);
  }
@@ -301,6 +346,7 @@ const flush=()=>new Promise(resolve=>setImmediate(resolve));
  check(corrupt.run("me().id==='om'&&!live()")&&disk.get('studyhub.juet.v1')==='{broken','Malformed local data is isolated');
  const deleted=client('bob');await deleted.login();await flush();
  await deleted.run("CampusStore.erase('bob')");await flush();
+ check(![...documents.keys()].some(k=>k.startsWith('marketplace')),'Account cleanup removes marketplace listings, conversations and messages');
  check(!documents.has('users/bob')&&!documents.has('accountDetails/bob')&&!documents.has('phoneIndex/'+numberFor('bob')),'Explicit deletion clears the profile and lock');
  check(documents.has('phoneIndex/'+numberFor('alice')),'Deleting one account leaves other locks intact');
  deleted.close();

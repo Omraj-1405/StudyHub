@@ -1,5 +1,12 @@
 // Small local SVG set. Icons use the surrounding text colour.
 const paths = {
+ marketplace:'M4 8h16l1 13H3L4 8zm4 2V6a4 4 0 0 1 8 0v4',
+ drafter:'M3 21h18L3 3v18zm5-5h3l-3-3v3zM3 9h2m-2 4h2m-2 4h2M12 4l8 8m-6-9 7 7-1 2-2 0-7-7 1-2z',
+ calc:'M6 2h12a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zM7.5 5.5h9V9h-9zM8 13h.2m3.8 0h.2m3.8 0h.2M8 17h.2m3.8 0h.2m3.8 0h.2',
+ cycle:'M9 16a4 4 0 1 1-8 0 4 4 0 0 1 8 0zm14 0a4 4 0 1 1-8 0 4 4 0 0 1 8 0zm-18 0 5-8h6l-5 8H5zm6 0L8 6H6m9-2h3m-3 0 4 12',
+ plug:'M8 3v5m8-5v5M5 8h14v3a7 7 0 0 1-14 0zm7 10v4',
+ flag:'M5 21V4c5-6 9 5 15 0v10c-6 5-10-6-15 0',
+ phone:'M6 3H3c-2 9 9 20 18 18v-5l-5-2-2 2-6-6 2-2-2-5z',
  rides:'M3 16v-5l3-7h12l3 7v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM3 11h18M6 14h2m8 0h2M5 18v2m14-2v2',
  camera:'M3 7h4l2-3h6l2 3h4v13H3zM16 13a4 4 0 1 1-8 0 4 4 0 1 1 8 0',
  shield:'M12 2 3 6v5q0 7 9 11 9-4 9-11V6zM8 11l3 3 5-5',

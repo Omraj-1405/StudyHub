@@ -61,7 +61,7 @@ function save(){
 }
 if(!previous&&!volatile)save();
 // View preferences are per account. Date-sensitive choices reset on the next day.
-const defaults=()=>({feed:'For You',directory:'All Students',peerQuery:'',sort:'Hot',channel:'All',subject:'All',type:'All',noteQuery:'',noteScope:'My semester',starred:false,lab:'All',card:0,deck:[],date:dateKey(),item:'All',itemQuery:'',day:(new Date().getDay()+6)%7});
+const defaults=()=>({feed:'For You',directory:'All Students',peerQuery:'',sort:'Hot',channel:'All',subject:'All',type:'All',noteQuery:'',noteScope:'My semester',starred:false,lab:'All',card:0,deck:[],date:dateKey(),item:'All',itemQuery:'',marketTab:'Browse',marketQuery:'',marketSort:'Newest first',marketCategory:'All',marketThread:'',marketCount:12,marketLimit:40,day:(new Date().getDay()+6)%7});
 let ui=defaults(), current='dashboard', overlay=null, backStack=[], collapsed=new Set(), paletteIndex=0, otp=null;
 function rememberView(){
  if(volatile||live())return;
@@ -151,7 +151,7 @@ function shell(){
  document.body.dataset.accent=u.accent;Campus.applyTheme();
  const group=(name,keys)=>`<div class="nav-group"><div class="eyebrow">${name}</div>${keys.map(k=>btn('nav',k,icon(k,19)+`<span>${esc(pages[k])}</span>`,current===k?'active':'','',current===k?'aria-current="page"':'')).join('')}</div>`;
  $('#rail').innerHTML=`<div class="brand">${btn('nav','dashboard','<img src="./assets/mark.svg" width="38" height="38" alt=""><span>StudyHub<small>Campus OS</small></span>')}${ib('drawer','','close','Close menu','mobile')}</div>
- <nav>${group('Workspace',['dashboard','feed','friends','discuss'])}${group('Academics',['vault','labs','calendar','grades'])}${group('Campus',['lost','rides','mess','profile'])}</nav>
+ <nav>${group('Workspace',['dashboard','feed','friends','discuss'])}${group('Academics',['vault','labs','calendar','grades'])}${group('Campus',['lost','marketplace','rides','mess','profile'])}</nav>
  <div class="rail-card panel"><div class="between"><span class="eyebrow">JUET Guna ID</span>${icon('profile',17)}</div>${author(u,esc(u.branch)+' · '+esc(u.roll||'Year '+u.year),36)}${socials(u)}</div>`;
  $('#top').innerHTML=`${ib('drawer','','menu','Open menu','mobile')}<h1>${esc(pages[current])}</h1>
  ${btn('open','palette',icon('search',17)+'<span>Search StudyHub…</span><kbd>'+(navigator.platform.includes('Mac')?'⌘ K':'Ctrl K')+'</kbd>','trigger','Search StudyHub')}
@@ -163,7 +163,9 @@ function draw(){
  if(foodMenu)ui.foodOpen=foodMenu.open;
  const keep=current==='feed'&&main.dataset.owner===data.active&&main.dataset.page==='feed'?$('#composer'):null;
  shell();main.dataset.page=current;main.dataset.owner=data.active;
+ Marketplace.sync();
  main.innerHTML=views[current]();
+ Marketplace.drawn();
  if(keep&&$('#composer'))$('#composer').replaceWith(keep);
  if(overlay)paintModal();
  if(current==='profile')Studio.refresh();
@@ -256,7 +258,7 @@ async function loadPhoto(input){
   const ctx=canvas.getContext('2d');ctx.fillStyle='#151822';ctx.fillRect(0,0,canvas.width,canvas.height);
   ctx.drawImage(img,0,0,canvas.width,canvas.height);img.close();
   if(box.dataset.loading!==token)return;
-  const url=canvas.toDataURL('image/jpeg',0.7);
+  const url=input.form?.dataset.form==='market'?Marketplace.thumbnail(canvas):canvas.toDataURL('image/jpeg',0.7);
   $('[name=upload]',box).value=url;
   if($('[name=imageUrl]',box))$('[name=imageUrl]',box).value='';
   preview(box,url);
@@ -521,7 +523,7 @@ function dashboard(){
  </div></div>
  <section class="stack sub-section">${heading('Quick actions')}<div class="quick">${Object.keys(pages).slice(1).map(k=>btn('nav',k,icon(k)+esc(pages[k]),'panel')).join('')}</div></section>`;
 }
-const views={dashboard,feed,friends:directory,discuss:forum,vault,labs,calendar,grades,lost,rides:Campus.rides,mess,profile:profilePage};
+const views={dashboard,feed,friends:directory,discuss:forum,vault,labs,calendar,grades,lost,marketplace:Marketplace.page,rides:Campus.rides,mess,profile:profilePage};
 function suggestions(q=''){
  const items=[
  ...Object.entries(pages).map(([id,t])=>[id,t,'Page',id,'']),
@@ -541,6 +543,7 @@ function modalView({kind,id}){
  case 'palette':return ['Search StudyHub',`<div class="stack"><label class="searchbox">${icon('search')}<input autofocus type="search" id="cmd" placeholder="Pages, subjects, people, notes, posts or discussions…" aria-label="Search everything"></label><div id="suggestions">${suggestions()}</div><small>↑ ↓ to navigate · Enter to open · Esc to close</small></div>`,'palette'];
  case 'cloud':return Cloud.dialog(id);
  case 'campus':return Campus.dialog(id);
+ case 'market':return Marketplace.dialog(id);
  case 'semester':return Academics.dialog();
  case 'accountMenu':return ['Your account',`<div class="stack">${author(u)}${socials(u)}${btn('nav','profile','Profile &amp; Socials','secondary')}${btn('open','edit','Edit Profile &amp; Links','secondary')}${typeof Cloud==='undefined'?'':btn('cloud','home',live()?'Account & sync':'Sign in or create account','primary')}${live()?'':btn('open','accounts','Switch account / Sign up','secondary')}</div>`];
  case 'accounts':return ['Switch account / Sign up',`<div class="stack"><p class="muted">Local demo only. A simulated code appears here. No email is sent.</p>
@@ -588,6 +591,7 @@ function handle(action,id,el){
  switch(action){
  case 'cloud':return Cloud.action(id);
  case 'campus':return Campus.action(id,el);
+ case 'market':return Marketplace.action(id,el);
  case 'study':return Academics.action(id,el);
  case 'media':return Studio.action(id,el);
  case 'light':return Campus.chooseTheme(({System:'Dark',Dark:'Light',Light:'System'})[Campus.mode()]);
@@ -657,9 +661,10 @@ function submit(formEl){
  const kind=formEl.dataset.form,target=formEl.dataset.id,u=me(),time=Date.now(),id=(live()?u.id+'_':'')+uid(),author=u.id;
  if(kind==='cloud')return Cloud.submitForm(formEl);
  if(live()&&['signup','otp'].includes(kind))return;
- if(formEl.querySelector('[data-loading]'))return toast('Stop recording and wait for the preview before submitting.');
+ if(formEl.querySelector('[data-loading]'))return toast(kind==='market'?'Wait for the item photo to finish compressing.':'Stop recording and wait for the preview before submitting.');
  const f=Object.fromEntries([...new FormData(formEl)].filter(([,v])=>typeof v==='string').map(([k,v])=>[k,v.trim()]));
  if($$('[required]',formEl).some(i=>!i.value.trim()))return toast('Fill in all required fields.');
+ if(kind==='market')return Marketplace.submit(formEl,f);
  if(kind==='campus')return Campus.submit(formEl,f);
  if(kind==='semester')return Academics.submit(f);
  const image=f.upload||normalise(f.imageUrl||'');
@@ -735,7 +740,8 @@ document.addEventListener('submit',e=>{
 document.addEventListener('input',e=>{
  const el=e.target;
  if(el.id==='cmd')$('#suggestions').innerHTML=suggestions(el.value);
- if(el.dataset.search){ui[el.dataset.search]=el.value;$('#results').innerHTML=({peerQuery:peerResults,noteQuery:noteResults,itemQuery:itemResults})[el.dataset.search]()}
+ if(current==='marketplace')Marketplace.draft(el);
+ if(el.dataset.search){ui[el.dataset.search]=el.value;$('#results').innerHTML=({peerQuery:peerResults,noteQuery:noteResults,itemQuery:itemResults,marketQuery:Marketplace.results})[el.dataset.search]()}
  if(el.name==='imageUrl'){
  const box=el.closest('.photo-field');
  if(el.value){delete box.dataset.loading;$('[name=upload]',box).value='';$('[data-photo]',box).value=''}
@@ -746,7 +752,7 @@ document.addEventListener('input',e=>{
 });
 document.addEventListener('change',async e=>{
  const el=e.target;
- if(Academics.change(el)||Campus.change(el))return;
+ if(Marketplace.change(el)||Academics.change(el)||Campus.change(el))return;
  if(el.closest('.filters')){ui[el.name]=el.value;$('#results').innerHTML=noteResults();rememberView()}
  if(el.dataset.search)rememberView();
  if(el.matches('[data-photo]'))return el.form?.dataset.form==='edit'?Photo.pick(el):loadPhoto(el);

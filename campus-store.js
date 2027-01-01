@@ -119,6 +119,7 @@ const CampusStore=(()=>{
   return true;
  }
  function listen(w,emit,failed){
+  MarketDB.attach(F,db,w);
   const id=w.user.uid;
   const state=active={id,users:new Map(),walls:new Map(),stops:new Map(),records:[],friends:[],requests:[],ready:new Set(),data:{}};
   const values=docs=>docs.filter(d=>/^[\w~-]{1,325}$/.test(d.id)).map(d=>({...d.data(),key:d.id}));
@@ -227,6 +228,7 @@ const CampusStore=(()=>{
  async function erase(id){
   const info=await get('accountDetails/'+id);
   if(!info)throw Error('Missing phone record.');
+  await MarketDB.erase(F,db,id);
   const refs=await Promise.all([all('users/'+id+'/wall'),...['campus uid','friendships from','friendships to','rides host','rideRequests host','rideRequests student'].map(s=>{
    const [name,field]=s.split(' ');return all(by(name,field,id));
   })]);

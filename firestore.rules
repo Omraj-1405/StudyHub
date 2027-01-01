@@ -132,5 +132,68 @@ service cloud.firestore {
         && request.resource.data.state == 'Accepted' && trip(resource.data.ride).status == 'Open';
       allow delete: if member() && involved();
     }
+
+    // Marketplace membership and Creator status use the same verified account as the campus.
+    match /marketplaceItems/{itemId} {
+      function listing(d) {
+        return d.keys().hasOnly(['sellerUid','title','category','price','condition','description','image','branch','year','phone','createdAt','status'])
+          && text(d.title,90) && d.title.size() > 0 && text(d.description,700) && d.description.size() > 0
+          && d.category in ['Engineering Drafters','Lab Equipment','Scientific Calculators (Casio)','Textbooks/Notes','Cycle/Bikes','Electronics','Others']
+          && d.condition in ['Like New','Good','Fair'] && d.price is int && d.price >= 0 && d.price <= 9999999
+          && text(d.branch,45) && d.year is int && d.year >= 1 && d.year <= 6
+          && text(d.image,120000) && (d.image == '' || d.image.matches('^data:image/jpeg;base64,[A-Za-z0-9+/]+={0,2}$'))
+          && (d.phone == '' || (d.status == 'Available' && number(d.phone) && get(info(uid())).data.phone == d.phone));
+      }
+      function sellerChange(d) {
+        return resource.data.sellerUid == uid() && d.sellerUid == uid()
+          && d.createdAt == resource.data.createdAt
+          && resource.data.status in ['Available','Sold'] && d.status in ['Available','Sold']
+          && listing(d);
+      }
+      function moderation(d) {
+        return creator() && d.diff(resource.data).affectedKeys().hasOnly(['status','phone']) && d.phone == ''
+          && ((resource.data.status == 'Available' && d.status == 'Flagged')
+          || (resource.data.status == 'Flagged' && d.status == 'Available'));
+      }
+      allow read: if member() && (resource.data.status == 'Available' || resource.data.sellerUid == uid() || creator());
+      allow create: if member() && itemId.matches('^[a-zA-Z0-9_-]{1,150}$')
+        && request.resource.data.sellerUid == uid() && request.resource.data.status == 'Available'
+        && request.resource.data.createdAt == request.time && listing(request.resource.data);
+      allow update: if member() && (sellerChange(request.resource.data) || moderation(request.resource.data));
+      allow delete: if member() && (resource.data.sellerUid == uid() || creator());
+    }
+
+    // A buyer starts a private conversation. Even a moderator cannot read someone else's inbox.
+    match /marketplaceChats/{chatId} {
+      function participant(d) { return d.buyerUid == uid() || d.sellerUid == uid(); }
+      function chatPath() { return /databases/$(database)/documents/marketplaceChats/$(chatId); }
+      function liveListing(d) {
+        let item = get(/databases/$(database)/documents/marketplaceItems/$(d.itemId)).data;
+        return item.status == 'Available' && item.sellerUid == d.sellerUid && item.title == d.title;
+      }
+      function chat(d) {
+        return d.keys().hasOnly(['itemId','buyerUid','sellerUid','title','latestId','senderUid','lastText','createdAt'])
+          && d.itemId.matches('^[a-zA-Z0-9_-]{1,150}$') && chatId == d.itemId + '~' + d.buyerUid
+          && d.sellerUid != d.buyerUid && d.senderUid == uid() && d.createdAt == request.time
+          && d.latestId.matches('^[a-zA-Z0-9_-]{1,150}$') && text(d.lastText,700) && d.lastText.size() > 0
+          && liveListing(d)
+          && getAfter(/databases/$(database)/documents/marketplaceChats/$(chatId)/messages/$(d.latestId)).data.createdAt == request.time;
+      }
+      allow read, delete: if member() && participant(resource.data);
+      allow create: if member() && request.resource.data.buyerUid == uid() && chat(request.resource.data);
+      allow update: if member() && participant(resource.data)
+        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['buyerUid','sellerUid','itemId'])
+        && chat(request.resource.data);
+      match /messages/{messageId} {
+        function newMessage(d) {
+          let parent = getAfter(chatPath()).data;
+          return d.keys().hasOnly(['senderUid','body','createdAt']) && d.senderUid == uid()
+            && d.createdAt == request.time && parent.createdAt == request.time && participant(parent)
+            && parent.latestId == messageId && parent.senderUid == uid() && parent.lastText == d.body;
+        }
+        allow read, delete: if member() && participant(get(chatPath()).data);
+        allow create: if member() && newMessage(request.resource.data);
+      }
+    }
   }
 }

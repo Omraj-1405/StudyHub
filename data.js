@@ -9,7 +9,7 @@ const services = {
 const pages = {
  dashboard:'Dashboard',feed:'Campus Feed',friends:'Friends & Directory',discuss:'Discussions',
  vault:'Notes & PYQs Vault',labs:'Lab Submissions & Viva Flashcards',calendar:'Study Calendar',
- grades:'CGPA & 75% Attendance Calculator',lost:'Lost & Found',rides:'Gate & Ride Share',mess:'Annapurna Mess Menu & Live Poll',
+ grades:'CGPA & 75% Attendance Calculator',lost:'Lost & Found',marketplace:'Marketplace (Buy & Sell)',rides:'Gate & Ride Share',mess:'Annapurna Mess Menu & Live Poll',
  profile:'Profile & Socials (Student ID Card)'
 };
 const channels=['juet-academics','juet-hostel','juet-placements','juet-mess','juet-coding'];

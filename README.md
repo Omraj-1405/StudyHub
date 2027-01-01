@@ -62,11 +62,22 @@ The local demo uses `studyhub.juet.v1` and `studyhub.juet.v1.views` in localStor
 | Study Calendar | Move between months, select a day and add or delete colour-coded events. |
 | CGPA & 75% Attendance Calculator | Enter credits and grade points, include previous semesters, track held and attended classes, and see how many classes you may miss or need to attend. |
 | Lost & Found | Add reports with photos, optional voice notes and contact information, search by location or item and mark reports resolved. |
+| Marketplace (Buy & Sell) | Search by item, category or seller. Sort by price, list items, contact sellers and manage sales. |
 | Gate & Ride Share | Post a destination, meeting note, departure in IST and seats. Request to join, manage requests, mark a ride full or completed, or reopen it. |
 | Annapurna Mess Menu & Live Poll | View four meals per day, vote for a dessert and call nearby food outlets. Call to confirm hours and delivery. |
 | Profile & Socials | Edit your digital ID, crop a photo and set social links. Select System, Dark or Light for this device, change privacy and manage permissions. |
 
 The verified Creator panel appears in **Profile & Socials**. Choose a branch, year and semester before opening **Add/Edit Subject**. Update the selected weekday under **Annapurna → Edit menu** and manage phone entries in **Nearby Food & Restaurant Numbers**. The initial meals and branches other than CSE are editable examples. The two initial restaurant numbers come from public business listings.
+
+## Campus marketplace
+
+Open **Marketplace (Buy & Sell)** from the sidebar, dashboard or search. **List an Item to Sell** accepts a title, category, price in whole rupees, condition, description and optional photo. The browser resizes the image and reduces JPEG quality and dimensions until its full encoded URL fits in 120,000 bytes. No storage bucket is used.
+
+- **Contact Seller** opens a private conversation. The buyer sends the first message. Open **Messages** to reply. Arrange a pickup in a public place and inspect the item before paying. StudyHub does not process payment.
+- Listings show the seller’s directory name, branch and year, even when their profile is private. Sharing a phone number is off by default. Enabling it publishes the linked number on the listing to verified campus members. The linked number is not SMS-verified. Edit the listing to turn sharing off.
+- Open **My Listings** to edit, mark sold, relist or delete. Sold and flagged items leave Browse and any shared number is cleared. A conversation for an inactive item becomes read-only. Deleting an account also removes its listings and conversations.
+- Only the verified Creator can flag other listings, restore them in **Review** or remove them. Existing access to academic and mess editors is unchanged.
+- The local demo has three example listings. Switch demo students to test replies on the same browser. Sign in for shared listings.
 
 ## Camera, voice and permissions
 
@@ -86,6 +97,7 @@ The verified Creator panel appears in **Profile & Socials**. Choose a branch, ye
 | Campus directory | Verified members with completed profiles can read names, directory avatars, creator badges and privacy settings. |
 | Profiles and posts | Profile details and feed posts live in each owner’s protected `wall` collection. A private wall is readable only by the owner and accepted friends. |
 | Campus activity | Members can read discussions, replies, votes, notes, reports and ride listings. Ride requests and friendships are limited to the two participants. |
+| Marketplace | Verified members can read available items. Only the two participants can read a conversation through the app. An optional public number on an active listing is separate from the private account record. |
 | Mobile number | Only its owner can read the phone record. A signed-in student can check availability of a single number. Listings of phone records are denied. |
 | Personal workspace | Only the owning student account can read and change its roll number, friend list, bookmarks, courses, attendance, calendar, lab checklist, custom flashcards and theme. Project administrators can manage the database through Firebase. |
 | Authentication | Firebase handles passwords and email verification. Firebase keeps the renewable session in browser local storage with IndexedDB as a durable fallback. It does not write email addresses or passwords to the shared directory. |
@@ -94,7 +106,9 @@ Firestore rules enforce ownership and the transition from pending to accepted. A
 
 To delete an account, go to **Account & sync → Delete account**, enter your password and confirm. The app deletes your records, releases the phone reservation together with the profile and deletes the Firebase sign-in. Keep the connection open throughout. Auth, Firestore and Realtime Database are separate services. A network interruption may require a retry. Other members’ comments on deleted posts may remain in their own records.
 
-The service worker caches the 20 application resources for offline use. Firebase data and credentials are excluded from the cache. Sign-in and remote sync require an internet connection. Users editing the same private workspace on two devices should let each save finish before editing from the other device. The latest write to a private workspace replaces its previous version.
+The service worker caches the 22 application resources for offline use. Firebase data and credentials are excluded from the cache. Sign-in and remote sync require an internet connection. Users editing the same private workspace on two devices should let each save finish before editing from the other device. The latest write to a private workspace replaces its previous version.
+
+Publish the checked-in Firestore rules before deploying this version. The marketplace opens listeners only while in use. A single-field query selects available, owned or flagged records in `marketplaceItems`. Search and price sorting run locally over that selection. Messages use participant queries on `marketplaceChats` and an ordered window of 40 entries from the open conversation’s `messages` subcollection. The client writes each message and inbox preview in one batch.
 
 ### Free-plan limits
 
@@ -127,6 +141,7 @@ Attendance uses total classes attended divided by total classes held. Each cours
 | `curriculum.js`, `academics.js` | CSE courses, electives, semester selection, private grade calculations and catalogue editor |
 | `media.js` | Camera, recorder, previews, permissions and notifications |
 | `cloud.js`, `campus-data.js` | Firebase sign-in, state validation and compatibility with the original workspace |
+| `marketplace-store.js`, `marketplace.js` | Listing queries, private conversations, sale management and moderation |
 | `campus-store.js`, `campus.js`, `photo.js` | Firestore access, campus controls, ride board and canvas cropper |
 | `firestore.rules`, `database.rules.json`, `firebase.json` | Firebase policies and deployment settings |
 | `manifest.json`, `sw.js` | Installation and offline cache |
