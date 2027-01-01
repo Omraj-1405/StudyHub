@@ -1,5 +1,6 @@
 // Small local SVG set. Icons use the surrounding text colour.
 const paths = {
+ rides:'M3 16v-5l3-7h12l3 7v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM3 11h18M6 14h2m8 0h2M5 18v2m14-2v2',
  camera:'M3 7h4l2-3h6l2 3h4v13H3zM16 13a4 4 0 1 1-8 0 4 4 0 1 1 8 0',
  shield:'M12 2 3 6v5q0 7 9 11 9-4 9-11V6zM8 11l3 3 5-5',
  mic:'M9 5a3 3 0 0 1 6 0v7a3 3 0 0 1-6 0zM5 11a7 7 0 0 0 14 0M12 18v4m-3 0h6',

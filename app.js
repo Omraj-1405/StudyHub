@@ -44,10 +44,10 @@ try{
  toast('Local data is unavailable. Your original storage has been left intact.');
 }
 const who=id=>find(data.people,id), me=()=>who(data.active);
-const post=id=>find(data.posts,id), thread=id=>find(data.threads,id);
+const post=id=>data.posts.find(p=>p.id===id&&Campus.allowed(p)), thread=id=>find(data.threads,id);
 const mine=id=>data.active===id, isFriend=id=>me().friends.includes(id);
 const score=o=>o.base+Object.values(o.votes).reduce((a,b)=>a+b,0);
-const ownPosts=id=>data.posts.filter(p=>p.author===id);
+const ownPosts=id=>data.posts.filter(p=>p.author===id&&Campus.allowed(p));
 function karma(id){
  const contributions=data.threads.flatMap(t=>[t,...t.comments]).filter(c=>c.author===id);
  return who(id).karma+ownPosts(id).reduce((a,p)=>a+p.hearts.length,0)+contributions.reduce((a,c)=>a+score(c),0)+data.notes.filter(n=>n.author===id).reduce((a,n)=>a+n.ups.length,0);
@@ -98,6 +98,7 @@ function external(href,inner,title,cls=''){
  return `<a href="${esc(href)}" target="_blank" rel="noopener noreferrer" class="${cls}" aria-label="${esc(title)}" title="${esc(title)}">${inner}</a>`;
 }
 function socials(u,cls=''){
+ if(Campus.locked(u))return '';
  return `<div class="social ${cls}">${Object.entries(services).map(([k,[name,home]])=>external(u.links[k]||home,icon(k,16),u.links[k]?`${u.name} · ${name}`:`${name} · ${k==='portfolio'?'portfolio hosting':'platform home'} (profile not set)`)).join('')}</div>`;
 }
 function btn(action,id,html,cls='',label='',extra=''){
@@ -118,12 +119,12 @@ const form=(kind,content,submit,id='')=>`<form data-form="${kind}" data-id="${es
 const searchBox=(key,placeholder)=>`<label class="searchbox">${icon('search')}<input data-search="${key}" type="search" aria-label="${placeholder}" placeholder="${placeholder}" value="${esc(ui[key])}"></label>`;
 const heading=(name,side='')=>`<div class="between section-head"><h2>${name}</h2>${side}</div>`;
 const timeLabel=t=>`<time datetime="${new Date(t).toISOString()}" title="${esc(new Date(t).toLocaleString('en-IN'))}">${relative(t)}</time>`;
-const peerName=u=>btn('peer',u.id,esc(u.name),'person-name');
+const peerName=u=>btn('peer',u.id,esc(u.name)+Campus.badge(u),'person-name');
 function avatar(u,size=40){
  const initials=u.name.trim().split(/\s+/).slice(0,2).map(a=>a[0]).join('').toUpperCase();
  const color=['#3e7df1','#ac61b3','#138c9f','#d16454','#9666d8','#3e9471','#6478ad','#ad6569','#64863e'][u.portrait??0];
  let body=esc(initials);
- if(u.photo)body=`<img src="${esc(u.photo)}" alt="">`;
+ if(!Campus.locked(u)&&u.photo)body=`<img src="${esc(u.photo)}" alt="">`;
  else if(u.portrait!=null){
  const i=u.portrait, long=[1,3,5,7].includes(i), skin=['#d99c71','#f1bf91','#b8754d','#df9a65'][i%4];
  body=`<svg aria-hidden="true" width="100%" height="100%" viewBox="0 0 64 64"><path fill="white" opacity=".23" d="M0 0h64v64H0z"/>
@@ -136,13 +137,9 @@ function avatar(u,size=40){
  return btn('peer',u.id,body,'avatar',`Open ${u.name}’s profile`,`style="--size:${size}px;--avatar:${color}"`);
 }
 function author(u,sub='',size=40){
- return `<div class="author">${avatar(u,size)}<div class="identity">${peerName(u)}<small>${sub||esc(u.branch)+' · Year '+esc(u.year)}</small></div></div>`;
+ return `<div class="author">${avatar(u,size)}<div class="identity">${peerName(u)}<small>${sub||(Campus.locked(u)?'Private account':esc(u.branch)+' · Year '+esc(u.year))}</small></div></div>`;
 }
-function friendBtn(id,compact=false){
- if(mine(id))return '';
- const on=isFriend(id);
- return btn('friend',id,(on?icon('check',15):icon('plus',15))+(on?(compact?'Friends':'Remove Friend'):'Add Friend'),`friend ${on?'added':''}`,on?'Remove Friend':'Add Friend');
-}
+const friendBtn=(id,compact=false)=>Campus.friendButton(id,compact);
 function rich(s){
  return s.split('```').map((piece,i)=>{
   if(i%2)return `<pre><code>${esc(piece.replace(/^(cpp|c\+\+|js|javascript|python|sql|java|c)\s*\n/i,''))}</code></pre>`;
@@ -151,17 +148,19 @@ function rich(s){
 }
 function shell(){
  const u=me();
- document.body.dataset.accent=u.accent;document.body.classList.toggle('light',!!u.light);
+ document.body.dataset.accent=u.accent;Campus.applyTheme();
  const group=(name,keys)=>`<div class="nav-group"><div class="eyebrow">${name}</div>${keys.map(k=>btn('nav',k,icon(k,19)+`<span>${esc(pages[k])}</span>`,current===k?'active':'','',current===k?'aria-current="page"':'')).join('')}</div>`;
  $('#rail').innerHTML=`<div class="brand">${btn('nav','dashboard','<img src="./assets/mark.svg" width="38" height="38" alt=""><span>StudyHub<small>Campus OS</small></span>')}${ib('drawer','','close','Close menu','mobile')}</div>
- <nav>${group('Workspace',['dashboard','feed','friends','discuss'])}${group('Academics',['vault','labs','calendar','grades'])}${group('Campus',['lost','mess','profile'])}</nav>
+ <nav>${group('Workspace',['dashboard','feed','friends','discuss'])}${group('Academics',['vault','labs','calendar','grades'])}${group('Campus',['lost','rides','mess','profile'])}</nav>
  <div class="rail-card panel"><div class="between"><span class="eyebrow">JUET Guna ID</span>${icon('profile',17)}</div>${author(u,esc(u.branch)+' · '+esc(u.roll||'Year '+u.year),36)}${socials(u)}</div>`;
  $('#top').innerHTML=`${ib('drawer','','menu','Open menu','mobile')}<h1>${esc(pages[current])}</h1>
  ${btn('open','palette',icon('search',17)+'<span>Search StudyHub…</span><kbd>'+(navigator.platform.includes('Mac')?'⌘ K':'Ctrl K')+'</kbd>','trigger','Search StudyHub')}
- ${typeof Cloud==='undefined'?'':Cloud.syncTag()}${socials(u,'top-social')}<div class="top-tools">${ib('open','privacy','shield','Permissions & Privacy')}${ib('accent','','theme','Change accent colour','paint')}${ib('light','','sun',u.light?'Use dark theme':'Use light theme','theme-mode')}</div>
+ ${typeof Cloud==='undefined'?'':Cloud.syncTag()}${socials(u,'top-social')}<div class="top-tools">${ib('open','privacy','shield','Permissions & Privacy')}${ib('accent','','theme','Change accent colour','paint')}${ib('light','','sun','Theme · '+Campus.mode()+' · Switch mode','theme-mode')}</div>
  <div class="chip">${avatar(u,34)}${btn('open','accountMenu',`<span>${esc(u.name.split(' ')[0])}</span>${icon('down',14)}`,'','Profile and accounts')}</div>`;
 }
 function draw(){
+ const foodMenu=$('.directory-food');
+ if(foodMenu)ui.foodOpen=foodMenu.open;
  const keep=current==='feed'&&main.dataset.owner===data.active&&main.dataset.page==='feed'?$('#composer'):null;
  shell();main.dataset.page=current;main.dataset.owner=data.active;
  main.innerHTML=views[current]();
@@ -180,6 +179,7 @@ function nav(key,id=''){
  if(location.hash!==hash)location.hash=hash;else route();
 }
 function route(){
+ Photo.cancel();
  Studio.dispose();
  // A history change already supplies the destination. Never rewrite its fragment.
  overlay=null;backStack=[];if(modal.open)modal.close();drawer(false);
@@ -190,7 +190,7 @@ function route(){
  if(!id)return;
  const kind=({feed:post(id)&&'post',discuss:thread(id)&&'thread',friends:who(id)&&'peer',vault:find(data.notes,id)&&'resource'})[current];
  if(kind)openModal(kind,id,true);
- else if(!live()&&id.includes('_')&&typeof Cloud!=='undefined')Cloud.action('home');
+ else if(!live()&&id.includes('_')&&typeof Cloud!=='undefined'&&!Cloud.completing())Cloud.action('home');
  else toast('This item is unavailable.');
 }
 function openModal(kind,id='',deep=false){
@@ -227,14 +227,15 @@ function closeModal(){
  if(overlay)paintModal(true);else if(modal.open)modal.close();
 }
 function closeAll(){
+ Photo.cancel();
  Studio.dispose();
  if(overlay?.deep||backStack.some(o=>o.deep))history.replaceState(null,'','#'+current);
  overlay=null;backStack=[];if(modal.open)modal.close();
 }
 // Attachments are downsampled on the device before they enter localStorage.
 function imageField(url=true){
- return `<div class="photo-field stack tight"><div class="row wrap"><label class="file-btn">${icon('image',17)}Upload Image<input aria-label="Upload image" type="file" accept="image/jpeg,image/png,image/webp" data-photo></label>
- ${url?btn('media','openCamera',icon('camera',17)+'Take Photo','secondary'):' '}
+ return `<div class="photo-field stack tight"><div class="row wrap"><label class="file-btn">${icon('image',17)}Upload Image<input aria-label="Upload image" type="file" accept="image/*" data-photo></label>
+ ${url?btn('media','openCamera',icon('camera',17)+'Take Photo','secondary'):`<label class="file-btn">${icon('camera',17)}Take Photo<input aria-label="Take profile photo" type="file" accept="image/*" capture="user" data-photo></label>`}
  ${url?'<input aria-label="Image URL" placeholder="Or paste image URL" name="imageUrl" maxlength="1500">':''}</div>
  <input type="hidden" name="upload"><div class="preview" hidden><img referrerpolicy="no-referrer" alt="Upload preview">${ib('clearImage','','close','Remove image')}</div></div>${url?Studio.tools():''}`;
 }
@@ -269,25 +270,25 @@ function picture(url,alt){
 // Student identity, timelines, directory and discussions.
 function sharedPosts(id){
  const user=who(id);
- return data.posts.filter(p=>p.shares.includes(id)&&p.author!==id).map(p=>
+ return data.posts.filter(Campus.allowed).filter(p=>p.shares.includes(id)&&p.author!==id).map(p=>
   '<small class="row">'+icon('repost',15)+esc(mine(id)?'You':user.name)+' reposted</small>'+postCard(p)).join('');
 }
 function idCard(u){
  const self=mine(u.id);
  return `<section class="panel id-card"><div class="between"><span class="eyebrow">JUET Guna &nbsp; / &nbsp; Student ID</span>${icon('cap',26)}</div>
- <div class="id-main">${avatar(u,86)}<div><h2>${esc(u.name)}</h2><div>${esc(u.branch)} · Year ${esc(u.year)}</div><small>${esc(u.roll||(live()&&!self?'Private roll number':'Roll number not set'))}</small></div></div>
+ <div class="id-main">${avatar(u,86)}<div><h2>${esc(u.name)}${Campus.badge(u)}</h2><div>${esc(u.branch)} · Year ${esc(u.year)}</div><small>${esc(u.roll||(live()&&!self?'Private roll number':'Roll number not set'))}</small></div></div>
  <p>${esc(campus)}</p><p class="bio">${nl(u.bio)}</p>${socials(u)}
  <div class="id-stats">${[[u.friendCount??u.friends.length,'Friends'],[ownPosts(u.id).length,'Posts'],[karma(u.id),'Karma']].map(([v,n])=>`<div><b>${v}</b><small>${n}</small></div>`).join('')}</div>
  ${self?btn('open','edit',icon('edit',16)+'Edit Profile &amp; Links','primary'):friendBtn(u.id)}</section>`;
 }
 function profilePage(){
  const u=me();
- return `<div class="two"><div class="stack">${idCard(u)}${Studio.privacy()}<section class="panel block stack">${typeof Cloud==='undefined'?'':Cloud.panel()}
+ return `<div class="two"><div class="stack">${idCard(u)}${Campus.settings()}${Studio.privacy()}<section class="panel block stack">${typeof Cloud==='undefined'?'':Cloud.panel()}
  ${live()?'':`<div class="stack">${heading('Local accounts')}
  <div>${esc(u.email)}<small>Demo sign-in on this device</small></div>
  ${btn('open','accounts',icon('user')+'Switch account / Sign up','secondary')}
  ${btn('open','reset','Reset Demo Data','text-btn quiet')}</div>`}
- ${btn('light','',icon('sun',16)+(u.light?'Use dark theme':'Use light theme'),'secondary')}
+
  </section></div>
  <div class="stack"><section class="panel block stack">${heading('Social links',ib('open','edit','edit','Edit profile and links'))}
  <p class="muted">Unconfigured icons open the platform home page. Add a profile URL to personalise them.</p>
@@ -328,27 +329,28 @@ function postCard(p,context=''){
  <form data-form="comment" data-id="${p.id}" class="row"><input name="body" aria-label="Comment" placeholder="Add a comment…" required maxlength="1200"><button class="primary">Reply</button></form></section>`:''}</article>`;
 }
 function feed(){
- const list=data.posts.filter(p=>ui.feed==='Friends Only'?isFriend(p.author):ui.feed==='Bookmarks'?me().saved.includes(p.id):true);
+ const list=data.posts.filter(Campus.allowed).filter(p=>ui.feed==='Friends Only'?isFriend(p.author):ui.feed==='Bookmarks'?me().saved.includes(p.id):true);
  const boosted=ui.feed==='For You'?list.filter(p=>p.shares.includes(data.active)):[];
  return `<div class="narrow stack">${tabs('feed',['For You','Friends Only','Bookmarks'],ui.feed)}
  ${composer()}${[...boosted,...list.filter(p=>!boosted.includes(p))].map(p=>(boosted.includes(p)?`<small class="row">${icon('repost',15)}You reposted</small>`:'')+postCard(p)).join('')||blank('No posts in this view',ui.feed==='For You'?'Share the first update with your campus.':ui.feed==='Friends Only'?'Add friends in the directory to see their posts.':'Bookmark a post to see it here.')}</div>`;
 }
 function directory(){
  return `<div class="stack">${searchBox('peerQuery','Search name, branch, year or skill…')}
- ${tabs('directory',['All Students','My Friends','Top Contributors Leaderboard'],ui.directory)}
+ ${tabs('directory',['All Students','Incoming Requests','Sent','Friends','Top Contributors Leaderboard'],ui.directory)}
  <div id="results" class="cards">${peerResults()}</div></div>`;
 }
 function peerResults(){
  const ranked=ui.directory.startsWith('Top');
- const peers=data.people.filter(u=>(ranked||!mine(u.id))&&(ui.directory!=='My Friends'||isFriend(u.id)));
+ const peers=data.people.filter(u=>(ranked||!mine(u.id))&&Campus.directoryMatch(u.id));
  if(ranked)peers.sort((a,b)=>karma(b.id)-karma(a.id));
  return peers.map((u,i)=>{
+ if(Campus.locked(u))return contains(u.name,ui.peerQuery)?Campus.lockCard(u):'';
  if(!contains([u.name,u.branch,'Year '+u.year,u.roll,...u.skills].join(' '),ui.peerQuery))return '';
  return `<article class="panel block student stack"><div class="between">${author(u,'',46)}${ranked?tag('#'+(i+1),'gold'):''}</div>
  <div class="row wrap">${u.skills.map(s=>tag(s,'slate')).join('')}</div>
  <p class="muted">${esc(u.bio)}</p>${socials(u)}
  <div class="between"><small class="row">${icon('star',15)}${karma(u.id)} karma</small>${friendBtn(u.id)||tag('You')}</div></article>`;
- }).join('')||blank('No students found',live()&&data.people.length===1?'New students appear here once they verify their email.':'Try another name or skill.');
+ }).join('')||blank('No students found',live()&&data.people.length===1?'New students appear here once they complete their profiles.':'Try another name or skill.');
 }
 const hot=t=>score(t)/Math.pow(2+(Date.now()-t.time)/3600000,1.15);
 const compareThreads={New:(a,b)=>b.time-a.time,Top:(a,b)=>score(b)-score(a),Hot:(a,b)=>hot(b)-hot(a)};
@@ -387,7 +389,8 @@ function threadDetail(t){
 // Academic and campus tools. Shared resources are separate from personal coursework.
 function vault(){
  return `<div class="stack"><div class="between wrap">${searchBox('noteQuery','Search resources…')}${addBtn('newNote','Upload/Add Resource')}</div>
- <div class="row wrap filters">${select('Subject','subject',['All',...new Set([...subjects,...data.notes.map(n=>n.subject)])],ui.subject)}${select('Type','type',['All',...types],ui.type)}
+ <section class="panel block stack">${heading('Subjects')}${Campus.catalog()}</section>
+ <div class="row wrap filters">${select('Subject','subject',['All',...new Set([...Campus.subjectsForForm(),...data.notes.map(n=>n.subject)])],ui.subject)}${select('Type','type',['All',...types],ui.type)}
  ${btn('starred','',icon('bookmark',16)+'Bookmarked',ui.starred?'primary':'secondary')}</div>
  <div class="cards" id="results">${noteResults()}</div></div>`;
 }
@@ -509,11 +512,10 @@ function itemResults(){
 function mess(){
  const votes=(data.voteBase||[38,29,44]).map((n,i)=>n+data.people.filter(u=>u.poll===i).length),sum=votes.reduce((a,b)=>a+b);
  return `<div class="stack">${tabs('day',days,days[ui.day],'week')}
- <div class="two"><section class="panel block stack">${heading(days[ui.day]+' · Annapurna',tag('Sample menu','slate'))}
- ${menu[ui.day].map((v,i)=>`<div class="meal"><span class="tile ${['gold','blue','purple','green'][i]}">${icon('mess')}</span><div><small>${['Breakfast','Lunch','Snacks','Dinner'][i]}</small><h3>${esc(v)}</h3></div></div>`).join('')}</section>
+ <div class="two"><section class="panel block stack">${Campus.menuPanel()}</section>
  <section class="panel block stack">${heading('Sunday dessert',tag('Live poll','green'))}<p class="muted">${sum} votes · Choose one option. Tap again to withdraw.</p>
  ${desserts.map((item,i)=>{const pct=sum?Math.round(votes[i]*100/sum):0,on=i===me().poll;return btn('poll',i,`<span class="between"><span>${on?'✓ ':''}${item}</span><b>${pct}%</b></span><span class="bar"><span style="width:${pct}%"></span></span><small>${votes[i]} votes</small>`,on?'poll chosen':'poll','',`aria-pressed="${on}"`)}).join('')}
- <small>${live()?'One vote per verified account. Totals update live.':'Demo totals include votes from accounts on this browser.'}</small></section></div></div>`;
+ <small>${live()?'One vote per verified account. Totals update live.':'Demo totals include votes from accounts on this browser.'}</small></section></div>${Campus.food()}</div>`;
 }
 
 // Overview, command palette and modal templates.
@@ -521,12 +523,12 @@ function dashboard(){
  const u=me(),g=gradesFor(u),pending=u.labs.filter(l=>!l.done).length;
  const hour=new Date().getHours(),hello=hour<12?'morning':hour<17?'afternoon':'evening';
  const stats=[['friends','Friends',u.friends.length,'blue'],['feed','Posts',ownPosts(u.id).length,'purple'],['labs','Pending labs',pending,'gold'],['calendar','Attendance',g.attendance,'green'],['cap','CGPA',g.cgpa,'rose']];
- const recent=data.posts.filter(p=>isFriend(p.author)).slice(0,2);
+ const recent=data.posts.filter(Campus.allowed).filter(p=>isFriend(p.author)).slice(0,2);
  const next=u.events.filter(e=>e.date>=dateKey()).sort(byDate).slice(0,3);
  const more=(key,title)=>btn('nav',key,'View all'+icon('arrow',15),'more',title);
  return `<section class="hero">
  <div class="hero-date">${icon('calendar',16)}${fmt(Date.now(),{weekday:'long',day:'numeric',month:'long',year:'numeric'})}</div>
- <h2>Good ${hello}, ${esc(u.name.split(' ')[0])}<span>.</span></h2>
+ <h2>Good ${hello}, ${esc(u.name.split(' ')[0])}<span>.</span>${Campus.badge(u)}</h2>
  <div class="summary">${esc(u.branch)} <i></i> Year ${esc(u.year)} <i></i> ${esc(u.roll||'JUET Guna')}</div>
  ${socials(u)}${typeof Cloud==='undefined'?'':Cloud.badge()}<div class="place">${icon('lost',14)}JUET Guna</div>
  </section>
@@ -542,13 +544,13 @@ function dashboard(){
  </div></div>
  <section class="stack sub-section">${heading('Quick actions')}<div class="quick">${Object.keys(pages).slice(1).map(k=>btn('nav',k,icon(k)+esc(pages[k]),'panel')).join('')}</div></section>`;
 }
-const views={dashboard,feed,friends:directory,discuss:forum,vault,labs,calendar,grades,lost,mess,profile:profilePage};
+const views={dashboard,feed,friends:directory,discuss:forum,vault,labs,calendar,grades,lost,rides:Campus.rides,mess,profile:profilePage};
 function suggestions(q=''){
  const items=[
  ...Object.entries(pages).map(([id,t])=>[id,t,'Page',id,'']),
- ...data.people.map(p=>['profile',p.name,'Student','friends/'+p.id,[p.roll,p.branch,p.skills.join(' ')].join(' ')]),
+ ...data.people.map(p=>['profile',p.name,'Student','friends/'+p.id,Campus.locked(p)?'':[p.roll,p.branch,p.skills.join(' ')].join(' ')]),
  ...data.notes.map(n=>['vault',n.title,'Resource','vault/'+n.id,[n.subject,n.type,n.text].join(' ')]),
- ...data.posts.map(p=>['feed',p.body.slice(0,90)||'Photo by '+who(p.author).name,'Post','feed/'+p.id,p.body+' '+who(p.author).name]),
+ ...data.posts.filter(Campus.allowed).map(p=>['feed',p.body.slice(0,90)||'Photo by '+who(p.author).name,'Post','feed/'+p.id,p.body+' '+who(p.author).name]),
  ...data.threads.map(t=>['discuss',t.title,'Thread','discuss/'+t.id,t.channel+' '+t.body])
  ];
  paletteIndex=0;
@@ -560,6 +562,7 @@ function modalView({kind,id}){
  case 'privacy':return ['Device access',Studio.privacy()];
  case 'palette':return ['Search StudyHub',`<div class="stack"><label class="searchbox">${icon('search')}<input autofocus type="search" id="cmd" placeholder="Pages, people, notes, posts or discussions…" aria-label="Search everything"></label><div id="suggestions">${suggestions()}</div><small>↑ ↓ to navigate · Enter to open · Esc to close</small></div>`,'palette'];
  case 'cloud':return Cloud.dialog(id);
+ case 'campus':return Campus.dialog(id);
  case 'accountMenu':return ['Your account',`<div class="stack">${author(u)}${socials(u)}${btn('nav','profile','Profile &amp; Socials','secondary')}${btn('open','edit','Edit Profile &amp; Links','secondary')}${typeof Cloud==='undefined'?'':btn('cloud','home',live()?'Account & sync':'Sign in or create account','primary')}${live()?'':btn('open','accounts','Switch account / Sign up','secondary')}</div>`];
  case 'accounts':return ['Switch account / Sign up',`<div class="stack"><p class="muted">Local demo only. A simulated code appears here. No email is sent.</p>
  ${data.people.filter(p=>p.email).map(p=>btn('switch',p.id,`${esc(p.name)}${mine(p.id)?' · Current':''}<small>${esc(p.email)}</small>`,'secondary wrap')).join('')}
@@ -567,7 +570,7 @@ function modalView({kind,id}){
  case 'otp':return ['Verify email',form('otp',`<p>${esc(otp.email)}</p><p class="muted">Your simulated verification code is <b>${otp.code}</b>.</p>${field('Six-digit code','code','','required autofocus inputmode="numeric" pattern="[0-9]{6}" maxlength="6"')}`,'Verify &amp; switch')];
  case 'reset':return ['Reset demo data?',`<div class="stack"><p>This restores the original sample content and removes all StudyHub accounts, photos, entries and changes saved in this browser. This cannot be undone.</p><div class="form-end">${btn('close','','Cancel','secondary')}${btn('confirmReset','','Reset Demo Data','danger')}</div></div>`];
  case 'edit':return ['Edit Profile &amp; Links',editProfile()];
- case 'peer':return ['Student profile',`<div class="stack">${idCard(who(id))}<h3>Posts</h3>${sharedPosts(id)+ownPosts(id).map(p=>postCard(p)).join('')||blank('No posts yet')}</div>`,'wide'];
+ case 'peer':if(Campus.locked(who(id)))return ['Student profile',Campus.lockCard(who(id))];return ['Student profile',`<div class="stack">${idCard(who(id))}<h3>Posts</h3>${sharedPosts(id)+ownPosts(id).map(p=>postCard(p)).join('')||blank('No posts yet')}</div>`,'wide'];
  case 'post':return ['Post &amp; comments',postCard(post(id),'detail'),'wide'];
  case 'delete':return ['Delete your post?',`<div class="stack"><p>This will remove the post and its comments.</p><div class="form-end">${btn('close','','Cancel','secondary')}${btn('deletePost',id,'Delete post','danger')}</div></div>`];
  case 'copy':return ['Share link',`<p>${live()?'Share this link with a verified StudyHub user.':'Copy the address below. Local entries are only available in the same browser.'}</p><input readonly autofocus value="${esc(id)}" aria-label="Share link">`];
@@ -576,12 +579,12 @@ function modalView({kind,id}){
  case 'resource':{
  const n=find(data.notes,id);return ['Study resource',`<div class="stack"><div class="row">${tag(n.subject)}${tag(n.type,'slate')}</div><h2>${esc(n.title)}</h2><div class="copy">${rich(n.text)}</div>
  <div class="row wrap">${n.url?external(n.url,icon('external',16)+'Open source','Open source','primary'):''}${btn('download',n.id,icon('download')+'Download text','secondary')}</div></div>`]}
- case 'newNote':return ['Upload/Add Resource',form('newNote',field('Title','title','','required maxlength="120"')+`<div class="two form-grid">${select('Subject','subject',subjects,ui.subject)}${select('Type','type',types,ui.type)}</div>`+field('Source link (optional)','url','','placeholder="https://…" maxlength="1500"')+area('Description or study text','text','','rows="5" maxlength="60000"')+'<label>Import a text file (.txt or .md)<input type="file" id="textFile" accept=".txt,.md,text/plain,text/markdown"></label><small>Include a source link or text. Download saves the text and source URL.</small>','Add resource')];
- case 'newLab':return ['Add Lab',form('newLab',field('Title','title','','required maxlength="125"')+select('Subject','subject',subjects)+select('Language','lang',['C++','C','Python','Java','SQL','JavaScript','Other'])+field('Due date (optional)','due','','type="date"')+area('Source code','code','','required rows="8" maxlength="40000" spellcheck="false"'),'Save lab')];
+ case 'newNote':return ['Upload/Add Resource',form('newNote',field('Title','title','','required maxlength="120"')+`<div class="two form-grid">${select('Subject','subject',Campus.subjectsForForm(),ui.subject)}${select('Type','type',types,ui.type)}</div>`+field('Source link (optional)','url','','placeholder="https://…" maxlength="1500"')+area('Description or study text','text','','rows="5" maxlength="60000"')+'<label>Import a text file (.txt or .md)<input type="file" id="textFile" accept=".txt,.md,text/plain,text/markdown"></label><small>Include a source link or text. Download saves the text and source URL.</small>','Add resource')];
+ case 'newLab':return ['Add Lab',form('newLab',field('Title','title','','required maxlength="125"')+select('Subject','subject',Campus.subjectsForForm())+select('Language','lang',['C++','C','Python','Java','SQL','JavaScript','Other'])+field('Due date (optional)','due','','type="date"')+area('Source code','code','','required rows="8" maxlength="40000" spellcheck="false"'),'Save lab')];
  case 'code':{const l=find(u.labs,id);return ['Code preview',`<div class="stack"><h3>${esc(l.title)}</h3><div>${tag(l.lang)}</div><pre><code>${highlight(l.code)}</code></pre></div>`,'wide']}
- case 'newCard':return ['Add Custom Flashcard',form('newCard',select('Subject','subject',subjects)+area('Question','q','','required maxlength="160"')+area('Answer','a','','required maxlength="340" rows="4"'),'Add card')];
+ case 'newCard':return ['Add Custom Flashcard',form('newCard',select('Subject','subject',Campus.subjectsForForm())+area('Question','q','','required maxlength="160"')+area('Answer','a','','required maxlength="340" rows="4"'),'Add card')];
  case 'newEvent':return ['Add Event',form('newEvent',field('Event name','title','','required maxlength="100"')+select('Type','kind',kinds)+field('Date','date',ui.date,'required type="date" min="1900-01-01" max="2200-12-31"')+field('Time','time','10:00','type="time" required'),'Save event')];
- case 'newCourse':return ['Add subject',form('newCourse',field('Subject','name','','required maxlength="60"')+`<div class="two form-grid">${field('Credits','credits',3,'type="number" step="0.5" required min="0" max="100"')}${field('Grade points','grade',8,'type="number" step="0.01" required min="0" max="10"')}${field('Classes attended','attended',0,'type="number" required min="0" max="10000"')}${field('Classes held','total',0,'type="number" required min="0" max="10000"')}</div>`,'Add subject')];
+ case 'newCourse':return ['Add subject',form('newCourse',field('Subject','name','','required maxlength="60" list="term-subjects"')+'<datalist id="term-subjects">'+opts(Campus.subjectsForForm())+'</datalist>'+`<div class="two form-grid">${field('Credits','credits',3,'type="number" step="0.5" required min="0" max="100"')}${field('Grade points','grade',8,'type="number" step="0.01" required min="0" max="10"')}${field('Classes attended','attended',0,'type="number" required min="0" max="10000"')}${field('Classes held','total',0,'type="number" required min="0" max="10000"')}</div>`,'Add subject')];
  case 'newItem':return ['Report Item',form('newItem',(live()?'<small>All verified accounts can see this report, including the contact details. Only share information you want others to see.</small>':'')+select('Status','type',['Lost','Found'],ui.item)+field('Item','title','','required maxlength="100"')+field('Location','where','','required maxlength="100"')+area('Description','info','','maxlength="500"')+field('Contact information','contact','','required maxlength="150"')+imageField(),'Report item')];
  }
 }
@@ -605,8 +608,9 @@ function handle(action,id,el){
  if(live()&&(['switch','confirmReset'].includes(action)||(action==='open'&&['accounts','reset','otp'].includes(id))))return;
  switch(action){
  case 'cloud':return Cloud.action(id);
+ case 'campus':return Campus.action(id,el);
  case 'media':return Studio.action(id,el);
- case 'light':u.light=!u.light;return commit(u.light?'Light theme':'Dark theme');
+ case 'light':return Campus.chooseTheme(({System:'Dark',Dark:'Light',Light:'System'})[Campus.mode()]);
  case 'drawer':return drawer(!document.body.classList.contains('drawer'));
  case 'nav':return nav(id);
  case 'open':return openModal(id);
@@ -616,9 +620,7 @@ function handle(action,id,el){
  case 'accent':u.accent=(u.accent+1)%4;return commit(['Ocean blue','Lavender','Mint','Sunset'][u.accent]+' accent');
  case 'choose':{
  const [key,value]=id.split(':');ui[key]=key==='day'?days.indexOf(value):value;return draw()}
- case 'friend':
- if(mine(id))return;
- flip(u.friends,id);return commit((isFriend(id)?'Added ':'Removed ')+who(id).name+(isFriend(id)?' as a friend':' from friends'));
+
  case 'savePost':case 'saveNote':flip(u.saved,id);return commit(u.saved.includes(id)?'Bookmarked':'Bookmark removed');
  case 'heart':flip(post(id).hearts,u.id);return commit();
  case 'repost':flip(post(id).shares,u.id);return commit(post(id).shares.includes(u.id)?'Reposted to For You':'Repost removed');
@@ -671,6 +673,7 @@ function submit(formEl){
  if(formEl.querySelector('[data-loading]'))return toast('Stop recording and wait for the preview before submitting.');
  const f=Object.fromEntries([...new FormData(formEl)].filter(([,v])=>typeof v==='string').map(([k,v])=>[k,v.trim()]));
  if($$('[required]',formEl).some(i=>!i.value.trim()))return toast('Fill in all required fields.');
+ if(kind==='campus')return Campus.submit(formEl,f);
  const image=f.upload||normalise(f.imageUrl||'');
  if(f.imageUrl&&!f.upload){
   const box=$('.photo-field',formEl),img=$('.preview img',box);
@@ -755,9 +758,10 @@ document.addEventListener('input',e=>{
 });
 document.addEventListener('change',async e=>{
  const el=e.target;
+ if(Campus.change(el))return;
  if(el.closest('.filters')){ui[el.name]=el.value;$('#results').innerHTML=noteResults();rememberView()}
  if(el.dataset.search)rememberView();
- if(el.matches('[data-photo]'))await loadPhoto(el);
+ if(el.matches('[data-photo]'))return el.form?.dataset.form==='edit'?Photo.pick(el):loadPhoto(el);
  if(el.matches('[data-fallback]'))await Studio.fallback(el);
  if(el.id==='textFile'&&el.files[0]){
  const file=el.files[0];
@@ -773,7 +777,7 @@ document.addEventListener('error',e=>{
 document.addEventListener('keydown',e=>{
  if($('#shell')?.hidden)return;
  if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){
- if(Studio.active()){e.preventDefault();return}
+ if(Studio.active()||$('#crop')?.open){e.preventDefault();return}
  e.preventDefault();if(overlay?.kind==='palette')closeModal();else openModal('palette');return;
  }
  if(e.key==='Escape'&&!modal.open&&document.body.classList.contains('drawer'))drawer(false);

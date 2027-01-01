@@ -552,3 +552,32 @@ body.light[data-accent="3"]{--accent:#aa461a;--wash:#da6d2418}
 #resume h1{font-size:24px;letter-spacing:-.025em}
 #resume-options:not([hidden]){display:flex;flex-wrap:wrap;gap:8px}
 #shell[hidden],#resume[hidden],#resume-options[hidden]{display:none}
+
+/* Campus settings, nearby listings and the touch-friendly ID photo editor. */
+.verified{display:inline-flex;align-items:center;gap:3px;border-radius:20px;background:var(--wash);color:var(--accent);font-size:11px;font-weight:600;letter-spacing:0;line-height:1.4;padding:3px 7px;margin-left:5px;vertical-align:middle;white-space:nowrap}
+.verified svg{background:var(--accent);color:var(--base);border-radius:50%;padding:1px}
+.hero .verified{background:#0b0e1666;color:#bde1ff}
+.person-name:has(.verified){white-space:normal;line-height:1.35}
+.cohort{display:grid;grid-template-columns:1.4fr 1fr 1fr;gap:10px}
+.cohort label,.cohort select,.contact>div{min-width:0;max-width:100%}
+.cohort select{width:100%;padding-inline:9px}
+.directory-food summary{font-size:16px;font-weight:600;cursor:pointer}
+.directory-food[open] summary{margin-bottom:16px}
+.contact{padding-block:13px;border-top:1px solid var(--line)}
+.contact a{color:var(--accent);font-variant-numeric:tabular-nums;white-space:nowrap}
+[role="switch"]::before{content:"";width:28px;height:17px;border-radius:12px;background:radial-gradient(circle at 8px 50%,var(--ink) 5px,transparent 6px),var(--line)}
+[role="switch"][aria-checked=true]::before{background:radial-gradient(circle at 20px 50%,white 5px,transparent 6px),var(--focus)}
+#crop canvas{margin:auto;display:block;width:min(78vw,43dvh,300px);aspect-ratio:1;height:auto;border-radius:50%;box-shadow:0 0 0 2px var(--accent),0 0 0 8px var(--wash);touch-action:none;cursor:grab}
+#crop canvas:active{cursor:grabbing}
+#crop .dialog-body{padding-top:22px}
+#crop small{text-align:center}
+#crop input[type=range]{width:100%;padding:0;cursor:pointer;accent-color:var(--accent)}
+.light .tabs button:hover,.light .secondary:hover{color:var(--accent)}
+@media(max-width:580px){
+ .cohort{grid-template-columns:1fr 1fr}
+ .cohort label:first-child{grid-column:1/-1}
+ .person-name .verified{display:flex;width:fit-content;margin:3px 0;font-size:10px}
+ .post-head .friend{font-size:11px;padding-inline:8px}
+ .post-head>.row{max-width:95px;gap:3px}
+ .directory-food summary{font-size:15px}
+}

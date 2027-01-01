@@ -6,6 +6,47 @@ const assert=require('node:assert/strict');
 const read=name=>fs.readFileSync(path.join(__dirname,name),'utf8');
 const store={community:{},private:{}};
 const watchers=new Set();
+const documents=new Map(),fireWatch=new Set();
+const numberFor=id=>id==='alice'?'6000000000':'7000000000';
+documents.set('users/alice',{isCreator:true});
+const snapshotDoc=key=>({ref:key,id:key.split('/').at(-1),data:()=>structuredClone(documents.get(key)),exists:()=>documents.has(key)});
+const sdk=offline=>{
+ function read(src){
+  const {path,where,cap}=typeof src==='string'?{path:src}:src;
+  return {docs:[...documents.keys()].filter(k=>k.slice(0,k.lastIndexOf('/'))===path&&(!where||documents.get(k)[where.field]===where.value)).slice(0,cap).map(snapshotDoc)};
+ }
+ function writeBatch(){
+  const queue=[];
+  return {
+   get:async key=>snapshotDoc(key),
+   set:(k,d,opt)=>queue.push(()=>documents.set(k,opt?.merge?{...documents.get(k),...d}:d)),
+   update:(k,d)=>queue.push(()=>documents.set(k,{...documents.get(k),...d})),
+   delete:k=>queue.push(()=>documents.delete(k)),
+   async commit(){queue.forEach(f=>f());for(const cb of fireWatch)queueMicrotask(cb)}
+  };
+ }
+ const once=async fn=>{const batch=writeBatch();fn(batch);await batch.commit()};
+ return {
+  getFirestore:()=>({}),doc:(_,key)=>key,collection:(_,key)=>key,
+  where:(field,op,value)=>({where:{field,value}}),query:(path,extra)=>({path,...extra}),limit:cap=>({cap}),
+  getDocFromServer:async key=>{if(offline())throw Error('offline');return snapshotDoc(key)},
+  getDocs:async src=>read(src),writeBatch,
+  runTransaction:async(_,fn)=>{const b=writeBatch();await fn(b);await b.commit()},
+  onSnapshot:(src,cb)=>{
+   let last;
+   const publish=()=>{
+    if(!fireWatch.has(publish))return;
+    const rows=read(src),serialized=JSON.stringify(rows.docs.map(d=>[d.id,d.data()]));
+    if(serialized!==last){last=serialized;cb(rows)}
+   };
+   fireWatch.add(publish);queueMicrotask(publish);return ()=>fireWatch.delete(publish);
+  },
+  setDoc:(k,d)=>once(b=>b.set(k,d)),
+  updateDoc:(k,d)=>once(b=>b.update(k,d)),
+  deleteDoc:k=>once(b=>b.delete(k)),
+  addDoc:(k,d)=>once(b=>b.set(k+'/rideOne',d))
+ };
+};
 const valueAt=p=>p==='.info/connected'?true:p.split('/').reduce((v,k)=>v?.[k],store)??null;
 const snapshot=p=>({val:()=>structuredClone(valueAt(p)),exists:()=>valueAt(p)!==null});
 let checks=0;
@@ -42,6 +83,12 @@ function client(uid,verified=true,local=new Map(),offline=false){
  };
  const app={getApps:()=>[],initializeApp:()=>({})};
  // Each launch gets a new JS context and only the simulated durable store survives.
+ const mine=new Set();
+ const api=sdk(()=>offline),onSnapshot=api.onSnapshot;
+ api.onSnapshot=(source,fn)=>{
+  const stop=onSnapshot(source,fn);
+  mine.add(stop);return ()=>{mine.delete(stop);stop()};
+ };
  const authSDK={
   browserLocalPersistence:'LOCAL',indexedDBLocalPersistence:'INDEXED_DB',
   initializeAuth:(_,opts)=>{
@@ -58,19 +105,20 @@ function client(uid,verified=true,local=new Map(),offline=false){
  };
  const storage={getItem:k=>local.get(k),setItem:(k,v)=>local.set(k,v),removeItem:k=>local.delete(k)};
  const ctx=vm.createContext({
-  appSDK:app,authSDK,dbSDK:db,document:doc,navigator:{platform:'test',storage:{persist:async()=>{requested++;return false}}},localStorage:storage,
+  fireSDK:api,appSDK:app,authSDK,dbSDK:db,document:doc,navigator:{platform:'test',storage:{persist:async()=>{requested++;return false}}},localStorage:storage,
   window:{addEventListener(k,f){events[k]=f},scrollTo(){}},location:{protocol:'https:',hash:'',href:'https://example.invalid/'},
   matchMedia:()=>({matches:false}),history:{replaceState(){}},URL,console,setTimeout:()=>0,clearTimeout(){},
   FormData:class extends Map{constructor(el){super(Object.entries(el.fields))}}
  });
  const run=s=>vm.runInContext(s,ctx);
- for(const name of ['data.js','icons.js','compat.js','media.js','campus-data.js','cloud.js','app.js']){
-  const src=read(name).replace("import(root+'firebase-'+k+'.js')","({app:appSDK,auth:authSDK,database:dbSDK})[k]");
+ for(const name of ['data.js','icons.js','compat.js','media.js','campus-data.js','campus-store.js','campus.js','photo.js','cloud.js','app.js']){
+  const src=read(name).replace(/import\('https:[^']+firebase-firestore.js'\)/,'Promise.resolve(fireSDK)').replace("import(root+'firebase-'+k+'.js')","({app:appSDK,auth:authSDK,database:dbSDK})[k]");
   vm.runInContext(src,ctx,{filename:name});
  }
  const original=local.get('studyhub.juet.v1');
  return {
-  run,user,local,requested:()=>requested,credentials:()=>credentials,close:()=>{for(const cb of subscriptions)watchers.delete(cb)},
+  run,user,local,requested:()=>requested,credentials:()=>credentials,enrol:n=>run(`Cloud.submitForm({dataset:{id:'mobile'},fields:{mobile:'${n||numberFor(uid)}'}})`),
+  close:()=>{mine.forEach(stop=>stop());for(const cb of subscriptions)watchers.delete(cb)},
   reconnect:()=>{offline=false;events.online()},remoteSignOut:()=>{auth.currentUser=null;observed(null)},
   login:()=>run(`Cloud.submitForm({dataset:{id:'login'},fields:{email:'${user.email}',password:'test-only'}})`),
   submit:(kind,fields,id='')=>{
@@ -84,30 +132,61 @@ function client(uid,verified=true,local=new Map(),offline=false){
 const flush=()=>new Promise(resolve=>setImmediate(resolve));
 (async()=>{
  const a=client('alice'),b=client('bob',false);
+ const claim=async c=>{await c.enrol();await flush()};
  await b.login();
  check(!b.run('live()')&&b.run("overlay.id==='verify'")&&!watchers.size,'Verification gate');
  await a.login();await flush();
- check(a.run('live()&&me().name==="alice"&&data.posts.length===0'),'No seeded records pushed');
+ check(a.run("overlay?.id==='mobile'&&!live()"),'Mobile completion gate');
+ check(documents.has('subjects/CSE_2_3')&&documents.has('messMenu/Mon')&&documents.has('foodContacts/bonpizza'),'Creator seeds missing catalog');
+ await claim(a);
+ check(a.run('live()&&me().name==="alice"&&data.posts.length===0&&me().isCreator'),'No seeded records pushed and creator preserved');
  b.user.emailVerified=true;
  await b.run("Cloud.action('check')");await flush();
+ await assert.rejects(b.run("CampusStore.checkNumber({uid:'bob'},'6000000000')"),/already linked to an active account/);
+ await claim(b);
+ check(!b.run('me().isCreator')&&!b.run("Campus.settings().includes('Creator panel')"),'Ordinary student has no editor');
+ check(documents.get('phoneIndex/'+numberFor('bob')).uid==='bob','Mobile locked to correct UID');
  check(a.state().people.length===2&&b.state().people.length===2,'Directory sync');
  for(const c of [a,b])for(const page of c.run('Object.keys(views)')){
   const html=c.run(`current='${page}';draw();main.innerHTML`);check(!/undefined|NaN/.test(html),'Render fresh '+page);
  }
- a.run(`me().roll="PRIVATE";me().friends.push("bob");me().saved.push('book');me().courses.push({id:'course',name:'CS',credits:4,grade:8,attended:9,total:10});save()`);
+ a.run(`me().roll="PRIVATE";me().saved.push('book');me().courses.push({id:'course',name:'CS',credits:4,grade:8,attended:9,total:10});save()`);
  await flush();
- check(!/PRIVATE|@example|credits|book"/.test(JSON.stringify(store.community)),'Private data excluded');
- check(b.run(`who('alice').roll===''&&who('alice').courses.length===0&&who('alice').friendCount===1`),'Only aggregate friend count visible');
+ check(!/PRIVATE|@example|credits|book"/.test(JSON.stringify([...documents])),'Private data excluded');
+ check(b.run("who('alice').roll===''&&who('alice').courses.length===0"),'Private workspace is separate');
  a.submit('post',{tag:'Update',body:'Let’s study',audio:'data:audio/webm;codecs=opus;base64,QQ==',upload:'data:image/jpeg;base64,QQ=='});
  await flush();
  const post=b.state().posts[0];
  check(post.author==='alice'&&post.image&&post.audio,'Media survives a round trip');
- b.run(`handle('friend','alice');ui.feed='Friends Only'`);await flush();
+ await a.run("Campus.action('privacy')");await flush();
+ check(b.run("data.posts.length===0&&Campus.locked(who('alice'))&&!suggestions().includes('Let’s study')"),'Private posts hidden including search');
+ await b.run("Campus.action('request:alice')");await flush();
+ check(a.run("ui.directory='Incoming Requests';peerResults().includes('Accept')")&&b.run("ui.directory='Sent';peerResults().includes('Cancel request')"),'Pending friend tabs');
+ await a.run("Campus.action('remove:bob')");await flush();
+ check(!b.run("peerResults().includes('Cancel request')"),'Decline clears sent tab');
+ await b.run("Campus.action('request:alice')");await flush();
+ await a.run("Campus.action('accept:bob')");await flush();
+ b.run(`ui.feed='Friends Only'`);
  check(b.run(`feed().includes('Let’s study')`),'Friend feed shows post');
+ check(b.run("who('alice').friendCount===1"),'Accepted count synced');
+ check(a.run("Campus.dialog('menu:Sun')[1].includes('Sunday')||Campus.dialog('menu:Sun')[1].includes('Breakfast')"),'Menu editor');
+ check(a.run("Campus.dialog('subjects')[1].includes('Save subjects')&&Campus.dialog('food:bonpizza')[1].includes('Bon Pizza')"),'Creator forms');
  b.run(`handle('heart','${post.id}');handle('repost','${post.id}');handle('savePost','${post.id}')`);await flush();
  b.submit('comment',{body:'Joining'},post.id);await flush();
  check(a.run(`data.posts[0].replies[0].author==='bob'&&data.posts[0].hearts.length===1&&data.posts[0].shares.length===1`),'Independent activity sync');
- b.run(`handle('friend','alice')`);await flush();
+ await b.run("Campus.action('remove:alice')");await flush();
+ check(b.run("data.posts.length===0&&Campus.locked(who('alice'))"),'Removal relocks the profile and posts');
+ await a.run("Campus.action('privacy')");await flush();
+ check(b.run('data.posts.length===1'),'Public visibility restored');
+ await a.run(`CampusStore.act('publishRide','',{destination:'<img onerror=x>',seats:2,departure:Date.now()+600000,note:'<script>x</script>'})`);await flush();
+ check(b.run(`Campus.rides().includes('&lt;img')&&!Campus.rides().includes('<script>')`),'Escape ride names and notes');
+ await b.run("Campus.action('joinRide:rideOne')");await flush();
+ await a.run("Campus.action('allowRide:rideOne~bob')");await flush();
+ check(b.run("Campus.rides().includes('Accepted')"),'Ride request accepted');
+ await a.run("Campus.action('rideStatus:rideOne:Full')");await flush();
+ check(b.run("Campus.rides().includes('Full')"),'Host sets ride status');
+ await a.run("CampusStore.act('subjects','CSE_1_1',{branch:'CSE',year:1,semester:1,names:['New subject']})");await flush();
+ check(b.run("Campus.subjectsForForm().includes('New subject')"),'Live creator subject change');
  check(!b.run(`feed().includes('Let’s study')`),'Removing friend updates filter');
  a.submit('newThread',{channel:'r/juet-coding',title:'Revision',body:'SQL?',flair:'Exam'});await flush();
  const t=b.state().threads[0].id;
@@ -135,14 +214,14 @@ const flush=()=>new Promise(resolve=>setImmediate(resolve));
   await c.run(`Cloud.action('signout')`);
   check(c.intact()&&c.run(`me().id==='om'&&!live()`),'Original local state intact');
  }
- check(watchers.size===0,'Sign out removes all listeners');
+ check(watchers.size===0&&fireWatch.size===0,'Sign out removes all listeners');
  await a.login();await flush();
  check(a.run(`me().courses[0].grade===8&&me().roll==='PRIVATE'`),'Private progress restores after a new login');
  const key='studyhub.session.v1',disk=a.local,hint=JSON.parse(disk.get(key));
  check(hint.signedIn&&hint.active===hint.profile.id&&hint.profile.name==='alice','Local active account and profile');
  check(!/password|token|PRIVATE|courses|@example/i.test(disk.get(key)),'Minimal independent session hint');
  a.close();
- check(!watchers.size,'Old JS context is gone');
+ check(!watchers.size&&!fireWatch.size,'Old JS context is gone');
  const reloaded=client('alice',true,disk);
  check(reloaded.run(`$('#shell').hidden`),'No demo flash while restoring a saved account');
  await flush();
@@ -182,5 +261,10 @@ const flush=()=>new Promise(resolve=>setImmediate(resolve));
  disk.set('studyhub.juet.v1.views','{bad');
  const corrupt=client('alice',true,disk);await flush();
  check(corrupt.run("me().id==='om'&&!live()")&&disk.get('studyhub.juet.v1')==='{broken','Malformed local data is isolated');
+ const deleted=client('bob');await deleted.login();await flush();
+ await deleted.run("CampusStore.erase('bob')");await flush();
+ check(!documents.has('users/bob')&&!documents.has('accountDetails/bob')&&!documents.has('phoneIndex/'+numberFor('bob')),'Explicit deletion clears the profile and lock');
+ check(documents.has('phoneIndex/'+numberFor('alice')),'Deleting one account leaves other locks intact');
+ deleted.close();
  console.log(checks+' sync and isolation checks passed');
 })().catch(e=>{console.error(e);process.exitCode=1});

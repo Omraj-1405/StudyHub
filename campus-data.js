@@ -30,6 +30,11 @@ const CampusData=(()=>{
   u.skills=list(p.skills).slice(0,72).map(s=>text(s,140)).filter(Boolean);
   u.poll=choice([-1,0,1,2],raw.poll);
   if(!self)u.friendCount=Math.floor(num(p.friendCount,100000));
+  // Only server fields on the directory document carry identity and access.
+  u.isCreator=raw.isCreator===true;
+  u.isPrivate=raw.isPrivate===true;
+  u.locked=raw.locked===true;
+  if(u.locked){u.photo='';u.bio='';u.skills=[];u.branch='';u.year='';u.links={}}
   return u;
  }
  function readPrivate(u,s){
@@ -40,8 +45,8 @@ const CampusData=(()=>{
   u.accent=choice([0,1,2,3],p.accent);u.light=!!p.light;
   const records=k=>list(p[k]).filter(x=>validID(x?.id));
   const date=s=>typeof s==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(s)?s:'';
-  u.labs=records('labs').map(x=>({id:x.id,subject:choice(subjects,x.subject),title:text(x.title,125),lang:text(x.lang,20),code:text(x.code,40000),due:date(x.due),done:!!x.done}));
-  u.cards=records('cards').map(x=>({id:x.id,subject:choice(subjects,x.subject),q:text(x.q,160),a:text(x.a,340)}));
+  u.labs=records('labs').map(x=>({id:x.id,subject:text(x.subject,80)||'Other',title:text(x.title,125),lang:text(x.lang,20),code:text(x.code,40000),due:date(x.due),done:!!x.done}));
+  u.cards=records('cards').map(x=>({id:x.id,subject:text(x.subject,80)||'Other',q:text(x.q,160),a:text(x.a,340)}));
   u.events=records('events').map(x=>({id:x.id,title:text(x.title,100),kind:choice(kinds,x.kind),date:date(x.date),time:/^\d\d:\d\d$/.test(x.time)?text(x.time,5):'10:00'})).filter(x=>x.date);
   u.courses=records('courses').map(x=>({id:x.id,name:text(x.name,60),grade:num(x.grade,10),credits:num(x.credits,100),total:num(x.total,10000),attended:num(x.attended,num(x.total,10000))}));
  }
@@ -54,7 +59,11 @@ const CampusData=(()=>{
   const targets=new Map(),maxTime=now();
   for(const [author,r] of users){
    const u=readProfile(author,r,user);
-   if(author===user.uid)readPrivate(u,privateData);
+   if(author===user.uid){
+    readPrivate(u,privateData);
+    // Old one-sided follows are never accepted friendship grants.
+    if(Array.isArray(r.friends))u.friends=r.friends.filter(validID);
+   }
    people.push(u);
    function collect(group,arr,make){
     for(const [id,raw] of Object.entries(obj(r[group]))){
@@ -67,9 +76,9 @@ const CampusData=(()=>{
    }
    const media=x=>({image:image(x.image)||asURL(x.image),audio:audio(x.audio)});
    const vote=()=>({base:0,votes:Object.create(null)});
-   collect('posts',posts,x=>({...media(x),body:text(x.body,4000),tag:choice(categories,x.tag),likes:0,boosts:0,hearts:[],shares:[],replies:[]}));
+   if(!u.locked)collect('posts',posts,x=>({...media(x),body:text(x.body,4000),tag:choice(categories,x.tag),likes:0,boosts:0,hearts:[],shares:[],replies:[]}));
    collect('threads',threads,x=>({...vote(),channel:choice(channels,x.channel),title:text(x.title,155),flair:text(x.flair,25),body:text(x.body),comments:[]}));
-   collect('notes',notes,x=>({subject:choice(subjects,x.subject),type:choice(types,x.type),title:text(x.title,120),url:asURL(x.url),text:text(x.text,60000),base:0,ups:[]}));
+   collect('notes',notes,x=>({subject:text(x.subject,80)||'Other',type:choice(types,x.type),title:text(x.title,120),url:asURL(x.url),text:text(x.text,60000),base:0,ups:[]}));
    collect('items',items,x=>({...media(x),title:text(x.title,100),type:choice(['Lost','Found'],x.type),where:text(x.where,100),info:text(x.info,500),contact:text(x.contact,150),resolved:x.resolved===true}));
    collect('replies',replies,x=>({target:text(x.target,150),body:text(x.body,1200)}));
    collect('comments',comments,x=>({...vote(),target:text(x.target,150),parent:text(x.parent,150),body:text(x.body)}));

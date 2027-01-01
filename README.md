@@ -2,17 +2,19 @@
 
 [Open StudyHub](https://omraj-1405.github.io/StudyHub/) · [Source](https://github.com/Omraj-1405/StudyHub)
 
-An independent dashboard for students at Jaypee University of Engineering & Technology, Guna. The web app uses HTML, CSS and vanilla JavaScript. GitHub Pages serves the interface and Firebase provides email sign-in and a shared Realtime Database. No build step is required.
+An independent dashboard for students at Jaypee University of Engineering & Technology, Guna. The web app uses HTML, CSS and vanilla JavaScript. GitHub Pages serves the interface and Firebase provides email sign-in and Cloud Firestore for campus activity and Realtime Database for personal study data. No build step is required.
 
 ## Join the live campus
 
 1. Open the site and choose **Sign in → Create account**. On a phone you can also use the dashboard’s **Local demo** button.
-2. Enter a display name, email and password of at least eight characters.
+2. Enter a display name, a 10-digit Indian mobile number, email and password of at least eight characters.
 3. Open the verification link in your inbox, then choose **I’ve verified my email** in the original tab. You can also return to the site and sign in again.
 4. Open **Profile & Socials → Edit Profile & Links**. Enter your branch, year and any profile links you want to share.
 5. Use **Account & sync → Sign out** on shared devices. **Forgot password?** sends a Firebase reset link.
 
-The live directory starts empty and grows with verified accounts. **Live** indicates a connected session. Keep the tab open while it says **Saving…** or **Reconnecting**. Before leaving, make sure the status has returned to **Live**.
+Existing accounts keep their email login. The first time you open the upgraded version, complete your profile with your mobile number. The app validates its format and reserves one number per active account. There is no SMS verification. If you switch browsers while confirming your email, you may need to enter the number again.
+
+**Live** indicates a connected account. Keep the tab open while it says **Saving…** or **Reconnecting**.
 
 ## Staying signed in
 
@@ -34,18 +36,22 @@ The local demo uses `studyhub.juet.v1` and `studyhub.juet.v1.views` in localStor
 | --- | --- |
 | Dashboard | Check attendance, CGPA, pending labs, friends and posts. Jump to an upcoming event or a trending thread. |
 | Campus Feed | Post text, code, a captured or uploaded image, or a recorded voice note. Filter by friends or bookmarks. Like, repost, comment, copy links and delete your own posts. |
-| Friends & Directory | Search by name, branch, year or skill. Add or remove friends, open a student profile and check the contributor ranking. |
+| Friends & Directory | Search by name, branch, year or skill. Review Incoming Requests, Sent and Friends, accept or decline requests, cancel pending invitations, remove friends and check the leaderboard. |
 | Discussions | Sort five topic channels by Hot, New or Top. Post threads with flair, bold text and code. Vote on threads and replies, nest replies and collapse branches. |
-| Notes & PYQs Vault | Filter by subject or resource type. Import text or Markdown, save URLs, read notes, upvote, bookmark and download study text with its source link. |
+| Notes & PYQs Vault | Browse subjects by branch, year and semester. Filter by subject or resource type. Import text or Markdown, save URLs, read notes, upvote, bookmark and download study text with its source link. |
 | Lab Submissions & Viva Flashcards | Add labs, preview highlighted source, track completion, flip and shuffle cards, and write your own questions. |
 | Study Calendar | Move between months, select a day and add or delete colour-coded events. |
 | CGPA & 75% Attendance Calculator | Enter credits and grade points, include previous semesters, track held and attended classes, and see how many classes you may miss or need to attend. |
 | Lost & Found | Add reports with photos, optional voice notes and contact information, search by location or item and mark reports resolved. |
-| Annapurna Mess Menu & Live Poll | View all four meals for each day. Vote for a dessert, switch your choice or tap again to withdraw. |
-| Profile & Socials | Edit your digital ID, photo, bio and seven social links. Sign in to a verified account, switch demo accounts, manage device permissions, change themes and restore the demo. |
+| Gate & Ride Share | Post a destination, meeting note, departure in IST and seats. Request to join, manage requests, mark a ride full or completed, or reopen it. |
+| Annapurna Mess Menu & Live Poll | View four meals per day, vote for a dessert and call nearby food outlets. Call to confirm hours and delivery. |
+| Profile & Socials | Edit your digital ID, crop a photo and set social links. Select System, Dark or Light for this device, change privacy and manage permissions. |
+
+The verified Creator panel appears in **Profile & Socials**. Choose a branch, year and semester before opening **Add/Edit Subject**. Update the selected weekday under **Annapurna → Edit menu** and manage phone entries in **Nearby Food & Restaurant Numbers**. The initial menus and subjects are editable examples. The two initial restaurant numbers come from public business listings.
 
 ## Camera, voice and permissions
 
+- In **Edit Profile & Links**, choose a photo from your gallery or use the front camera. Drag to position it, adjust zoom, choose **Use photo** and save the profile. The crop is a 256 × 256 JPEG under 120 KB.
 - In **Campus Feed** or **Lost & Found → Report Item**, select **Take Photo**. The camera starts with a rear-facing preference. **Flip Camera** requests the other side if available. Capture a frame, retake it or use the photo. The underlying form stays open. The separate device camera / file picker works when live capture is unavailable.
 - Photos are scaled to a maximum of 800 pixels on either side and encoded as JPEG at quality 0.7. Student avatars use a 384 pixel limit.
 - Select **Record Voice Note**, then **Stop**. Listen to the preview or clear it before submitting. Recording stops after 60 seconds or when the size limit is reached. Published voice notes use your browser’s recording format. Playback depends on codec support.
@@ -58,17 +64,22 @@ The local demo uses `studyhub.juet.v1` and `studyhub.juet.v1.views` in localStor
 | Area | Access |
 | --- | --- |
 | Public repository | Application code, Firebase web configuration, rules, tests, artwork and sample data |
-| Shared campus | Any account that verifies an email address can view the shared directory, friend counts, posts, reactions, replies, resources, poll votes, reports and attached media. The app does not check JUET enrolment. |
+| Campus directory | Verified members with completed profiles can read names, directory avatars, creator badges and privacy settings. |
+| Profiles and posts | Profile details and feed posts live in each owner’s protected `wall` collection. A private wall is readable only by the owner and accepted friends. |
+| Campus activity | Members can read discussions, replies, votes, notes, reports and ride listings. Ride requests and friendships are limited to the two participants. |
+| Mobile number | Only its owner can read the phone record. A signed-in student can check availability of a single number. Listings of phone records are denied. |
 | Personal workspace | Only the owning student account can read and change its roll number, friend list, bookmarks, courses, attendance, calendar, lab checklist, custom flashcards and theme. Project administrators can manage the database through Firebase. |
 | Authentication | Firebase handles passwords and email verification. Firebase keeps the renewable session in browser local storage with IndexedDB as a durable fallback. It does not write email addresses or passwords to the shared directory. |
 
-Students can only write inside their own user ID. A reply or vote on somebody else’s post is stored under the responding student. The client derives authorship from the path, recomputes counts and validates external links. Accounts can choose their own display names. Share only contact details, photos and recordings that you intend other users to see. External images load from their source sites. Deleting a post hides its conversation. Other users’ reply records can remain in their own database branches.
+Firestore rules enforce ownership and the transition from pending to accepted. A pending request grants no access. Private accounts remain discoverable by name. Academic records, saved items and roll numbers are stored under the owner's private Realtime Database path. Legacy community data is now owner-only and copied on that student's first completed login. Earlier one-way connections do not grant access to private profiles.
 
-The service worker caches the 15 application resources for offline use. Firebase data and credentials are excluded from the cache. Sign-in and remote sync require an internet connection. Users editing the same private workspace on two devices should let each save finish before editing from the other device. The latest write to a private workspace replaces its previous version.
+To delete an account, go to **Account & sync → Delete account**, enter your password and confirm. The app deletes your records, releases the phone reservation together with the profile and deletes the Firebase sign-in. Keep the connection open throughout. Auth, Firestore and Realtime Database are separate services. A network interruption may require a retry. Other members’ comments on deleted posts may remain in their own records.
+
+The service worker caches the 18 application resources for offline use. Firebase data and credentials are excluded from the cache. Sign-in and remote sync require an internet connection. Users editing the same private workspace on two devices should let each save finish before editing from the other device. The latest write to a private workspace replaces its previous version.
 
 ### Free-plan limits
 
-The deployed instance uses the Spark plan in Singapore. It is suitable for small groups. Firebase documents a limit of [100 simultaneous database connections on Spark](https://firebase.google.com/docs/database/usage/limits). This version reads the shared campus collection for each verified session. Check [usage](https://console.firebase.google.com/project/studyhub-campus-os/usage) as media and membership grow. Large deployments will need paginated queries and separate media storage.
+The live project uses Spark, with Firestore in Mumbai and Realtime Database in Singapore. Media stays in database documents. This version targets small groups and subscribes to available profiles, walls and campus listings. Monitor [usage](https://console.firebase.google.com/project/studyhub-campus-os/usage) as membership grows. The app does not use Firebase Cloud Storage.
 
 Photos and voice recordings are embedded in the corresponding database entries. The app checks encoded sizes before writing. Each post or report has a 950,000-character limit. A profile has a 240,000-character limit and the personal workspace has a 750,000-character limit. Notes accept up to 60 KB of text or Markdown. Shorten long recordings or use a smaller image if an attachment exceeds the limit.
 
@@ -82,10 +93,11 @@ Attendance uses total classes attended divided by total classes held. Each cours
 
 1. Put all files at the root of a GitHub repository, including the `assets` folder. Push to `main`.
 2. For an independent deployment, create a Firebase project and register a web app. Choose **Authentication → Sign-in method → Email/Password**. Enable email and password sign-in. Add your exact Pages hostname to **Authentication → Settings → Authorised domains**.
-3. Create a Realtime Database in locked mode. Paste `database.rules.json` into **Realtime Database → Rules**, review the rules and publish. Alternatively use the Firebase CLI with `firebase deploy --only database --project YOUR_PROJECT_ID`. Keep the top-level read and write denials in place.
+3. Create Cloud Firestore (Standard, default database) in production mode and Realtime Database in locked mode. Publish `firestore.rules` in **Firestore → Rules** and `database.rules.json` in **Realtime Database → Rules**. Alternatively run `firebase deploy --only firestore:rules,database --project YOUR_PROJECT_ID`. Keep both policies in sync with the deployed application.
 4. In `cloud.js`, set `config` to the new Firebase web app settings and `actions.url` to the full HTTPS Pages URL including the repository path. Update the links in this README. Never commit service-account keys or admin credentials. The [Firebase web configuration](https://firebase.google.com/docs/projects/api-keys) is public by design.
 5. In GitHub, choose **Settings → Pages → Deploy from a branch → main → / (root) → Save**. Wait for the Pages workflow to succeed, then open **Visit site**.
-6. Run `node sync-test.cjs` with a current Node.js release for a local two-client simulation including cold starts, offline recovery, malformed data and sign-out. It uses built-in modules only. Use the Firebase Rules Playground for access tests. Validate the verification email and real hardware permissions separately. Bump `VERSION` in `sw.js` on future releases.
+6. Verify your own email, find your UID in Authentication and set the boolean `isCreator` to true only on your `users/{uid}` document through the privileged Firebase console. Refresh the site to initialise empty catalogues. No browser action can grant this role.
+7. Run `node sync-test.cjs` with a current Node.js release for the two-client simulation. It uses built-in modules and in-memory test doubles. Test database authorisation in Firebase and verify camera permissions on your device. Bump `VERSION` in `sw.js` on future releases.
 
 ## Repository contents
 
@@ -94,8 +106,9 @@ Attendance uses total classes attended divided by total classes held. Each cours
 | `index.html`, `styles.css`, `icons.js` | Shell, responsive layout, themes and icon library |
 | `app.js`, `data.js`, `compat.js` | Views, controls, demo records and local migration |
 | `media.js` | Camera, recorder, previews, permissions and notifications |
-| `cloud.js`, `campus-data.js` | Firebase sign-in, realtime updates and public/private data mapping |
-| `database.rules.json`, `firebase.json` | Published database policy and CLI configuration |
+| `cloud.js`, `campus-data.js` | Firebase sign-in, state validation and compatibility with the original workspace |
+| `campus-store.js`, `campus.js`, `photo.js` | Firestore access, campus controls, ride board and canvas cropper |
+| `firestore.rules`, `database.rules.json`, `firebase.json` | Firebase policies and deployment settings |
 | `manifest.json`, `sw.js` | Installation and offline cache |
 | `assets/` | `campus.svg`, `mark.svg`, `icon-192.png`, `icon-512.png`, `README.md` |
 | `sync-test.cjs`, `README.md` | Two-client test and setup guide |

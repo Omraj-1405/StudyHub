@@ -1,10 +1,10 @@
 // Change VERSION when shipping an updated shell. Keep other Pages apps' caches intact.
-// v4 replaces the old tab-only sign-in code on installed PWAs.
-const VERSION='v4';
+// v5 includes the campus catalogue, camera cropper and Firestore client bridge.
+const VERSION='v5';
 const ROOT=self.registration.scope;
 const PREFIX='studyhub:'+ROOT+':';
 const CACHE=PREFIX+VERSION;
-const files=['./','./index.html','./styles.css','./data.js','./icons.js','./campus-data.js','./cloud.js','./app.js','./media.js','./compat.js','./manifest.json','./assets/campus.svg','./assets/mark.svg','./assets/icon-192.png','./assets/icon-512.png'];
+const files=['./','./index.html','./styles.css','./data.js','./icons.js','./campus-data.js','./campus-store.js','./campus.js','./photo.js','./cloud.js','./app.js','./media.js','./compat.js','./manifest.json','./assets/campus.svg','./assets/mark.svg','./assets/icon-192.png','./assets/icon-512.png'];
 const urls=files.map(x=>new URL(x,ROOT).href);
 self.addEventListener('install',event=>event.waitUntil(
  caches.open(CACHE).then(cache=>cache.addAll(urls)).then(()=>self.skipWaiting())

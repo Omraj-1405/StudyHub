@@ -9,7 +9,7 @@ const services = {
 const pages = {
  dashboard:'Dashboard',feed:'Campus Feed',friends:'Friends & Directory',discuss:'Discussions',
  vault:'Notes & PYQs Vault',labs:'Lab Submissions & Viva Flashcards',calendar:'Study Calendar',
- grades:'CGPA & 75% Attendance Calculator',lost:'Lost & Found',mess:'Annapurna Mess Menu & Live Poll',
+ grades:'CGPA & 75% Attendance Calculator',lost:'Lost & Found',rides:'Gate & Ride Share',mess:'Annapurna Mess Menu & Live Poll',
  profile:'Profile & Socials (Student ID Card)'
 };
 const channels=['juet-academics','juet-hostel','juet-placements','juet-mess','juet-coding'];
@@ -135,5 +135,9 @@ function seed(){
  {id:'i1',author:'riya',title:'Casio fx-991EX Calculator',where:'LT-3 Desk 12',info:'Black scientific calculator with a sliding cover.',contact:'DEMO-089',type:'Lost',image:'',time:ago(86),resolved:false},
  {id:'i2',author:'kabir',title:'Blue Steel Water Bottle',where:'Central Library',info:'Describe the stickers on the bottle to collect it.',contact:'DEMO-114',type:'Found',image:'',time:ago(139),resolved:false}
  ];
- return {active:'om',people,posts,threads,notes,items,cards};
+ people.find(p=>p.id==='dev').isPrivate=true;
+ for(const key of om.friends)people.find(p=>p.id===key).friends.push(om.id);
+ return {active:'om',people,posts,threads,notes,items,cards,
+  requests:[{key:'dev~om',from:'dev',to:'om',status:'pending'}],
+  rides:[{key:'auto1',host:'riya',destination:'Guna railway station',seats:2,departure:Date.now()+7200000,note:'Meet at the main gate to split an auto.',status:'Open'}]};
 }
