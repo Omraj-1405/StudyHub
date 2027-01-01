@@ -54,10 +54,10 @@ The local demo uses `studyhub.juet.v1` and `studyhub.juet.v1.views` in localStor
 | View | What you can do |
 | --- | --- |
 | Dashboard | Check attendance, CGPA, pending labs, friends and posts. Jump to an upcoming event or a trending thread. |
-| Campus Feed | Post text, code, a captured or uploaded image, or a recorded voice note. Filter by friends or bookmarks. Like, repost, comment, copy links and delete your own posts. |
+| Campus Feed | Post text, a direct video or website link, code, a captured or uploaded image, or a recorded voice note. Filter by friends or bookmarks. Like, repost, comment, copy links and delete your own posts. |
 | Friends & Directory | Search by name, branch, year or skill. Review Incoming Requests, Sent and Friends, accept or decline requests, cancel pending invitations, remove friends and check the leaderboard. |
 | Discussions | Sort five topic channels by Hot, New or Top. Post threads with flair, bold text and code. Vote on threads and replies, nest replies and collapse branches. |
-| Notes & PYQs Vault | Browse subjects by branch, year and semester. Filter by subject or resource type. Import text or Markdown, save URLs, read notes, upvote, bookmark and download study text with its source link. |
+| Notes & PYQs Vault | Filter by uploader, subject, type or semester. Publish PDFs, slides, notes and links. Share, download, upvote and bookmark materials. |
 | Lab Submissions & Viva Flashcards | Add labs, preview highlighted source, track completion, flip and shuffle cards, and write your own questions. |
 | Study Calendar | Move between months, select a day and add or delete colour-coded events. |
 | CGPA & 75% Attendance Calculator | Enter credits and grade points, include previous semesters, track held and attended classes, and see how many classes you may miss or need to attend. |
@@ -68,6 +68,22 @@ The local demo uses `studyhub.juet.v1` and `studyhub.juet.v1.views` in localStor
 | Profile & Socials | Edit your digital ID, crop a photo and set social links. Select System, Dark or Light for this device, change privacy and manage permissions. |
 
 The verified Creator panel appears in **Profile & Socials**. Choose a branch, year and semester before opening **Add/Edit Subject**. Update the selected weekday under **Annapurna → Edit menu** and manage phone entries in **Nearby Food & Restaurant Numbers**. The initial meals and branches other than CSE are editable examples. The two initial restaurant numbers come from public business listings.
+
+## Shared study materials
+
+Choose **Notes & PYQs Vault → Upload/Add Resource**. Attach one PDF, PPT or PPTX up to 6 MiB, import TXT or Markdown up to 60 KB, paste a link, or write study text. For larger files, paste a share link whose permissions allow the intended students to open it.
+
+- All members with verified email and completed accounts can open shared materials, including those from private accounts and students outside their friend lists. Publishing a resource shares the uploader’s name. Private profile details and feed posts keep their existing visibility.
+- Use **All semesters** to browse other terms. **Uploaded by** filters by a specific account. Search also matches the uploader and file name. Share copies a link that opens the material in StudyHub.
+- Students can publish without approval. The uploader and verified Creator can remove a material after confirmation. Removal deletes the stored file. Copies already downloaded or hosted by other sites are outside StudyHub.
+- Only the catalogue and file metadata sync with the campus stream. Binary files are stored in up to eight 768 KiB documents under the material's `parts` subcollection and fetched on demand. Each upload and each removal uses an atomic Firestore batch. Storage, write and download quotas still apply. No Cloud Storage bucket or billing change is required. The demo keeps attachments in IndexedDB on this browser.
+- Extension, size and basic format checks reject obvious mismatches. These checks cannot detect all malicious files. Only open trusted documents and keep macros disabled.
+
+## Links and videos
+
+In **Campus Feed**, paste the direct link in **Share a link** or include it in the post. A link can be the entire post. Instagram Reels and YouTube links keep the video path, parameters and fragment. The destination may require a separate sign-in.
+
+StudyHub checks links locally when saving and rendering. It blocks known adult-site names, explicit URL patterns, unsafe schemes, numeric IP addresses and common anonymous shorteners. Firestore also checks common adult hosts on shared content. This is a best-effort filter. It cannot inspect remote pages, every redirect, links inside binary files or the content of individual videos.
 
 ## Campus marketplace
 
@@ -106,7 +122,7 @@ Firestore rules enforce ownership and the transition from pending to accepted. A
 
 To delete an account, go to **Account & sync → Delete account**, enter your password and confirm. The app deletes your records, releases the phone reservation together with the profile and deletes the Firebase sign-in. Keep the connection open throughout. Auth, Firestore and Realtime Database are separate services. A network interruption may require a retry. Other members’ comments on deleted posts may remain in their own records.
 
-The service worker caches the 22 application resources for offline use. Firebase data and credentials are excluded from the cache. Sign-in and remote sync require an internet connection. Users editing the same private workspace on two devices should let each save finish before editing from the other device. The latest write to a private workspace replaces its previous version.
+The service worker caches the 25 application resources for offline use. Firebase data and credentials are excluded from the cache. Sign-in and remote sync require an internet connection. Users editing the same private workspace on two devices should let each save finish before editing from the other device. The latest write to a private workspace replaces its previous version.
 
 Publish the checked-in Firestore rules before deploying this version. The marketplace opens listeners only while in use. A single-field query selects available, owned or flagged records in `marketplaceItems`. Search and price sorting run locally over that selection. Messages use participant queries on `marketplaceChats` and an ordered window of 40 entries from the open conversation’s `messages` subcollection. The client writes each message and inbox preview in one batch.
 
@@ -130,7 +146,7 @@ Attendance uses total classes attended divided by total classes held. Each cours
 4. In `cloud.js`, set `config` to the new Firebase web app settings and `actions.url` to the full HTTPS Pages URL including the repository path. Update the links in this README. Never commit service-account keys or admin credentials. The [Firebase web configuration](https://firebase.google.com/docs/projects/api-keys) is public by design.
 5. In GitHub, choose **Settings → Pages → Deploy from a branch → main → / (root) → Save**. Wait for the Pages workflow to succeed, then open **Visit site**.
 6. Verify your own email, find your UID in Authentication and set the boolean `isCreator` to true only on your `users/{uid}` document through the privileged Firebase console. Refresh the site to initialise empty catalogues. No browser action can grant this role.
-7. Run `node sync-test.cjs` with a current Node.js release for the two-client simulation. It uses built-in modules and in-memory test doubles. Test database authorisation in Firebase and verify camera permissions on your device. Bump `VERSION` in `sw.js` on future releases.
+7. Run `node sync-test.cjs` and `node vault-test.cjs` with a current Node.js release for the two-client simulation. It uses built-in modules and in-memory test doubles. Test database authorisation in Firebase and verify camera permissions on your device. Bump `VERSION` in `sw.js` on future releases.
 
 ## Repository contents
 
@@ -139,6 +155,7 @@ Attendance uses total classes attended divided by total classes held. Each cours
 | `index.html`, `styles.css`, `icons.js` | Shell, responsive layout, themes and icon library |
 | `app.js`, `data.js`, `compat.js` | Views, controls, demo records and local migration |
 | `curriculum.js`, `academics.js` | CSE courses, electives, semester selection, private grade calculations and catalogue editor |
+| `vault.js`, `vault-files.js`, `links.js` | Resource sharing, document checks, downloads, uploader filters and URL handling |
 | `media.js` | Camera, recorder, previews, permissions and notifications |
 | `cloud.js`, `campus-data.js` | Firebase sign-in, state validation and compatibility with the original workspace |
 | `marketplace-store.js`, `marketplace.js` | Listing queries, private conversations, sale management and moderation |
@@ -146,4 +163,4 @@ Attendance uses total classes attended divided by total classes held. Each cours
 | `firestore.rules`, `database.rules.json`, `firebase.json` | Firebase policies and deployment settings |
 | `manifest.json`, `sw.js` | Installation and offline cache |
 | `assets/` | `campus.svg`, `mark.svg`, `icon-192.png`, `icon-512.png`, `README.md` |
-| `sync-test.cjs`, `README.md` | Two-client test and setup guide |
+| `sync-test.cjs`, `vault-test.cjs`, `README.md` | Two-client simulation, file and link checks and setup guide |

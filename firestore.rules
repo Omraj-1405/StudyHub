@@ -27,6 +27,10 @@ service cloud.firestore {
     }
     function text(s,n) { return s is string && s.size() <= n; }
     function number(n) { return n is string && n.matches('^[6-9][0-9]{9}$'); }
+    // Defence in depth for common adult hosts in shared strings. The UI also checks decoded URLs.
+    function shareable(s) {
+      return !s.matches('(?is).*(pornhub|xvideos|xnxx|xhamster|redtube|youporn|tube8|spankbang|onlyfans|fansly|brazzers|chaturbate|stripchat|livejasmin|bongacams|myfreecams|adultfriendfinder|eporner|tnaflix|nhentai|redgifs)[.][a-z].*');
+    }
     function userData(d) {
       return d.keys().hasOnly(['name','isCreator','isPrivate','avatarDataUrl','migrated'])
         && text(d.name,50) && d.name.size() > 0 && d.isPrivate is bool && d.isCreator is bool
@@ -60,7 +64,7 @@ service cloud.firestore {
       match /wall/{post} {
         allow read: if visible(id);
         allow create, update: if member() && own(id) && request.resource.data.keys().hasOnly(['value'])
-          && text(request.resource.data.value,950000);
+          && text(request.resource.data.value,950000) && shareable(request.resource.data.value);
         allow delete: if member() && own(id);
       }
     }
@@ -84,12 +88,27 @@ service cloud.firestore {
           && d.kind in ['threads','comments','replies','items','notes','reactions','poll']
           && d.id.matches('^[a-zA-Z0-9_-]{1,150}$') && key == uid() + '~' + d.kind + '~' + d.id
           && ((d.kind == 'poll' && d.id == 'vote' && d.value in [0,1,2])
-          || (d.kind != 'poll' && text(d.value,950000)));
+          || (d.kind != 'poll' && text(d.value,950000) && shareable(d.value)));
       }
       allow read: if member();
       allow create: if member() && valid(request.resource.data);
       allow update: if member() && resource.data.uid == uid() && valid(request.resource.data);
-      allow delete: if member() && resource.data.uid == uid();
+      // This exception applies only to study materials. It grants no permission to edit another student's work.
+      allow delete: if member() && (resource.data.uid == uid() || (resource.data.kind == 'notes' && creator()));
+
+      match /parts/{index} {
+        function parentPath() { return /databases/$(database)/documents/campus/$(key); }
+        function validPart(d) {
+          let note = getAfter(parentPath()).data;
+          return note.kind == 'notes' && note.uid == uid()
+            && index.matches('^[0-7]$') && d.keys().hasOnly(['content'])
+            && d.content is bytes && d.content.size() > 0 && d.content.size() <= 786432;
+        }
+        // The note and its immutable parts must be created or removed together.
+        allow get: if member() && get(parentPath()).data.kind == 'notes';
+        allow create: if verified() && !exists(parentPath()) && validPart(request.resource.data);
+        allow delete: if verified() && exists(parentPath()) && !existsAfter(parentPath());
+      }
     }
     match /subjects/{key} {
       allow read: if member() || creator();
@@ -108,7 +127,7 @@ service cloud.firestore {
         return d.keys().hasOnly(['host','destination','departure','seats','note','status'])
           && d.host == uid() && text(d.destination,100) && d.destination.size() > 0
           && d.departure is int && d.seats is int && d.seats >= 1 && d.seats <= 12
-          && text(d.note,400) && d.status in ['Open','Full','Completed'];
+          && text(d.note,400) && shareable(d.note) && shareable(d.destination) && d.status in ['Open','Full','Completed'];
       }
       allow read: if member();
       allow create: if member() && validRide(request.resource.data)
@@ -137,7 +156,7 @@ service cloud.firestore {
     match /marketplaceItems/{itemId} {
       function listing(d) {
         return d.keys().hasOnly(['sellerUid','title','category','price','condition','description','image','branch','year','phone','createdAt','status'])
-          && text(d.title,90) && d.title.size() > 0 && text(d.description,700) && d.description.size() > 0
+          && text(d.title,90) && d.title.size() > 0 && text(d.description,700) && d.description.size() > 0 && shareable(d.title) && shareable(d.description)
           && d.category in ['Engineering Drafters','Lab Equipment','Scientific Calculators (Casio)','Textbooks/Notes','Cycle/Bikes','Electronics','Others']
           && d.condition in ['Like New','Good','Fair'] && d.price is int && d.price >= 0 && d.price <= 9999999
           && text(d.branch,45) && d.year is int && d.year >= 1 && d.year <= 6
@@ -175,7 +194,7 @@ service cloud.firestore {
         return d.keys().hasOnly(['itemId','buyerUid','sellerUid','title','latestId','senderUid','lastText','createdAt'])
           && d.itemId.matches('^[a-zA-Z0-9_-]{1,150}$') && chatId == d.itemId + '~' + d.buyerUid
           && d.sellerUid != d.buyerUid && d.senderUid == uid() && d.createdAt == request.time
-          && d.latestId.matches('^[a-zA-Z0-9_-]{1,150}$') && text(d.lastText,700) && d.lastText.size() > 0
+          && d.latestId.matches('^[a-zA-Z0-9_-]{1,150}$') && text(d.lastText,700) && d.lastText.size() > 0 && shareable(d.lastText)
           && liveListing(d)
           && getAfter(/databases/$(database)/documents/marketplaceChats/$(chatId)/messages/$(d.latestId)).data.createdAt == request.time;
       }

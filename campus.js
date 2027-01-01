@@ -174,7 +174,7 @@ const Campus=(()=>{
   return `<article class="panel block stack">
    <div class="between">${author(who(r.host),host?'Your ride':'Ride host')}${tag(status,status==='Open'?'green':'slate')}</div>
    <h2>${esc(r.destination)}</h2><div class="row wrap">${icon('calendar',16)}${esc(rideTime(r.departure))} IST</div>
-   <div>${esc(r.seats)} ${r.seats===1?'companion':'companions'} needed</div>${r.note?`<p class="muted">${nl(r.note)}</p>`:''}${commands}</article>`;
+   <div>${esc(r.seats)} ${r.seats===1?'companion':'companions'} needed</div>${r.note?`<p class="muted">${SharedLinks.richText(r.note,nl)}</p>`:''}${commands}</article>`;
  }
  function rides(){
   const filter=ui.rideFilter||'Upcoming';

@@ -101,7 +101,7 @@ const Marketplace=(()=>{
    <div class="market-details stack">
     <div class="between wrap"><small>${esc(x.category)}</small><time>${date(x.createdAt)}</time></div>
     <div class="between start wrap"><h3>${esc(x.title)}</h3><strong>${price(x.price)}</strong></div>
-    <p class="muted">${nl(x.description)}</p>
+    <p class="muted">${SharedLinks.richText(x.description,nl)}</p>
     <div class="market-seller">${seller?author(seller,subtitle,33):`<small>Former student · ${subtitle}</small>`}</div>
     ${flagged?'<small>Hidden while the Creator reviews this listing.</small>':''}
     <div class="row wrap market-buttons">${!own&&open?control('contact','Contact Seller','comment','primary'):''}${sellerTools}${admin}
@@ -138,7 +138,7 @@ const Marketplace=(()=>{
  function historyView(){
   const {history,more}=state();
   return (more?button('older','Load earlier messages','text-btn'):'')+
-    (history.length?history.map(m=>`<div class="market-bubble ${mine(m.senderUid)?'out':''}"><p>${nl(m.body)}</p>
+    (history.length?history.map(m=>`<div class="market-bubble ${mine(m.senderUid)?'out':''}"><p>${SharedLinks.richText(m.body,nl)}</p>
       <small>${mine(m.senderUid)?'You':esc(name(m.senderUid))} · ${date(m.createdAt)} · ${new Date(m.createdAt).toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit'})}</small></div>`).join(''):'<small>Arrange a campus pickup in a public place. Inspect the item before paying.</small>');
  }
  function conversation(){

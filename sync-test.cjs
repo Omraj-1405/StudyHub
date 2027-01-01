@@ -9,7 +9,7 @@ const watchers=new Set();
 const documents=new Map(),fireWatch=new Set();
 const numberFor=id=>id==='alice'?'6000000000':'7000000000';
 documents.set('users/alice',{isCreator:true});
-const snapshotDoc=key=>({ref:key,id:key.split('/').at(-1),data:()=>structuredClone(documents.get(key)),exists:()=>documents.has(key)});
+const snapshotDoc=key=>({ref:key,id:key.split('/').at(-1),data:()=>{const d=structuredClone(documents.get(key));if(d?.content instanceof Uint8Array){const bytes=d.content;d.content={toUint8Array:()=>bytes}}return d},exists:()=>documents.has(key)});
 let msgSequence=0;
 const sdk=offline=>{
  function read(src){
@@ -32,7 +32,7 @@ const sdk=offline=>{
  }
  const once=async fn=>{const batch=writeBatch();fn(batch);await batch.commit()};
  return {
-  getFirestore:()=>({}),doc:(ref,key)=>{if(key)return key;const id='msg'+(++msgSequence);return {id,path:ref+'/'+id}},collection:(_,key)=>key,
+  Bytes:{fromUint8Array:bytes=>Uint8Array.from(bytes)},getFirestore:()=>({}),doc:(ref,key)=>{if(key)return key;const id='msg'+(++msgSequence);return {id,path:ref+'/'+id}},collection:(_,key)=>key,
   serverTimestamp:()=>Date.now()+msgSequence,orderBy:ordering=>({ordering}),
   where:(field,op,value)=>({where:{field,value}}),query:(path,...extra)=>Object.assign({path},...extra),limit:cap=>({cap}),
   getDocFromServer:async key=>{if(offline())throw Error('offline');return snapshotDoc(key)},
@@ -111,13 +111,14 @@ function client(uid,verified=true,local=new Map(),offline=false){
  };
  const storage={getItem:k=>local.get(k),setItem:(k,v)=>local.set(k,v),removeItem:k=>local.delete(k)};
  const ctx=vm.createContext({
+  TextDecoder,
   fireSDK:api,appSDK:app,authSDK,dbSDK:db,document:doc,navigator:{platform:'test',storage:{persist:async()=>{requested++;return false}}},localStorage:storage,
   window:{addEventListener(k,f){events[k]=f},scrollTo(){}},location:{protocol:'https:',hash:'',href:'https://example.invalid/'},
   matchMedia:()=>({matches:false}),history:{replaceState(){}},URL,console,setTimeout:()=>0,clearTimeout(){},
   FormData:class extends Map{constructor(el){super(Object.entries(el.fields))}}
  });
  const run=s=>vm.runInContext(s,ctx);
- for(const name of ['data.js','icons.js','compat.js','media.js','curriculum.js','campus-data.js','campus-store.js','campus.js','academics.js','photo.js','cloud.js','marketplace-store.js','marketplace.js','app.js']){
+ for(const name of ['data.js','icons.js','compat.js','media.js','curriculum.js','campus-data.js','campus-store.js','campus.js','academics.js','photo.js','cloud.js','marketplace-store.js','marketplace.js','links.js','vault-files.js','vault.js','app.js']){
   const src=read(name).replace(/import\('https:[^']+firebase-firestore.js'\)/,'Promise.resolve(fireSDK)').replace("import(root+'firebase-'+k+'.js')","({app:appSDK,auth:authSDK,database:dbSDK})[k]");
   vm.runInContext(src,ctx,{filename:name});
  }
@@ -227,6 +228,40 @@ const flush=()=>new Promise(resolve=>setImmediate(resolve));
  check(post.author==='alice'&&post.image&&post.audio,'Media survives a round trip');
  await a.run("Campus.action('privacy')");await flush();
  check(b.run("data.posts.length===0&&Campus.locked(who('alice'))&&!suggestions().includes('Let’s study')"),'Private posts hidden including search');
+ // A private profile conceals posts, never independently published study materials.
+ const filePayload={title:'Lab circuits',subject:'Electrical Science',type:'Notes',url:'',text:'Preview',ups:[],base:0};
+ const publishFile=async(c,actor,documentId)=>{
+  const note={...filePayload,id:actor+'_'+documentId,author:actor,time:Date.now(),file:{name:'Circuits.pdf',size:6*1024*1024}};
+  await c.run(`(async()=>{
+   const n=${JSON.stringify(note)},bytes=new Uint8Array(n.file.size);
+   bytes.set([37,80,68,70,45,49,46,55]);bytes.set([37,37,69,79,70],bytes.length-5);
+   bytes[900000]=187;VaultFiles.validate(n.file,bytes);
+   await CampusStore.publishAttachment(n,bytes);
+  })()`);
+  await flush();
+  return note;
+ };
+ const fileNote=await publishFile(a,'alice','file1'),noteKey='campus/alice~notes~alice_file1';
+ check([...documents.keys()].filter(k=>k.startsWith(noteKey+'/parts/')).length===8,'Eight binary parts for a 6 MiB attachment');
+ check(documents.get(noteKey).value.length<500,'Only the description and file metadata go to the realtime listener');
+ check(b.run("Campus.locked(who('alice')) && !isFriend('alice') && data.notes[0].file.name==='Circuits.pdf' && Vault.details('alice_file1')[1].includes('Download PDF')"),'Private uploader and non-friend share a file');
+ check(!b.run("Vault.details('alice_file1')[1].includes('Delete material')"),'No delete control for another student');
+ const binary=await b.run("CampusStore.readAttachment(data.notes[0])");
+ check(binary.length===fileNote.file.size&&binary[900000]===187&&binary.at(-1)===70,'Original bytes reassembled across part boundaries');
+ await assert.rejects(b.run('CampusStore.removeNote(data.notes[0])'),/uploader/);
+ const partial=documents.get(noteKey+'/parts/1');documents.delete(noteKey+'/parts/1');
+ await assert.rejects(b.run('CampusStore.readAttachment(data.notes[0])'),/Incomplete/);
+ documents.set(noteKey+'/parts/1',partial);
+ await a.run('CampusStore.removeNote(data.notes[0])');await flush();
+ check(!b.state().notes.length&&![...documents.keys()].some(k=>k.startsWith(noteKey)),'Owner can remove metadata and all parts');
+ await publishFile(b,'bob','file2');
+ check(a.run("Vault.details('bob_file2')[1].includes('Delete material')"),'Creator can remove another student’s file');
+ await a.run("openModal('resource','bob_file2');handle('vault','remove:bob_file2',{})");
+ await a.run("handle('vault','confirm:bob_file2',{})");await flush();
+ check(!b.state().notes.length&&!a.run('overlay')&&![...documents.keys()].some(k=>k.includes('bob_file2')),'Creator removal propagates to the uploader');
+ b.submit('post',{tag:'Update',body:'',link:'instagram.com/reel/Example123/?igsh=Ab_c'});await flush();
+ check(a.run("feed().includes('https://instagram.com/reel/Example123/?igsh=Ab_c')&&feed().includes('Watch Instagram Reel')"),'Link-only Reel post survives sync');
+ b.run("handle('deletePost',data.posts.find(p=>p.author==='bob').id)");await flush();
  await b.run("Campus.action('request:alice')");await flush();
  check(a.run("ui.directory='Incoming Requests';peerResults().includes('Accept')")&&b.run("ui.directory='Sent';peerResults().includes('Cancel request')"),'Pending friend tabs');
  await a.run("Campus.action('remove:bob')");await flush();
@@ -345,7 +380,9 @@ const flush=()=>new Promise(resolve=>setImmediate(resolve));
  const corrupt=client('alice',true,disk);await flush();
  check(corrupt.run("me().id==='om'&&!live()")&&disk.get('studyhub.juet.v1')==='{broken','Malformed local data is isolated');
  const deleted=client('bob');await deleted.login();await flush();
+ await publishFile(deleted,'bob','file3');
  await deleted.run("CampusStore.erase('bob')");await flush();
+ check(![...documents.keys()].some(k=>k.startsWith('campus/bob~notes~')),'Account removal also clears binary documents');
  check(![...documents.keys()].some(k=>k.startsWith('marketplace')),'Account cleanup removes marketplace listings, conversations and messages');
  check(!documents.has('users/bob')&&!documents.has('accountDetails/bob')&&!documents.has('phoneIndex/'+numberFor('bob')),'Explicit deletion clears the profile and lock');
  check(documents.has('phoneIndex/'+numberFor('alice')),'Deleting one account leaves other locks intact');

@@ -61,7 +61,7 @@ function save(){
 }
 if(!previous&&!volatile)save();
 // View preferences are per account. Date-sensitive choices reset on the next day.
-const defaults=()=>({feed:'For You',directory:'All Students',peerQuery:'',sort:'Hot',channel:'All',subject:'All',type:'All',noteQuery:'',noteScope:'My semester',starred:false,lab:'All',card:0,deck:[],date:dateKey(),item:'All',itemQuery:'',marketTab:'Browse',marketQuery:'',marketSort:'Newest first',marketCategory:'All',marketThread:'',marketCount:12,marketLimit:40,day:(new Date().getDay()+6)%7});
+const defaults=()=>({feed:'For You',directory:'All Students',peerQuery:'',sort:'Hot',channel:'All',subject:'All',type:'All',noteQuery:'',uploader:'',noteScope:'My semester',starred:false,lab:'All',card:0,deck:[],date:dateKey(),item:'All',itemQuery:'',marketTab:'Browse',marketQuery:'',marketSort:'Newest first',marketCategory:'All',marketThread:'',marketCount:12,marketLimit:40,day:(new Date().getDay()+6)%7});
 let ui=defaults(), current='dashboard', overlay=null, backStack=[], collapsed=new Set(), paletteIndex=0, otp=null;
 function rememberView(){
  if(volatile||live())return;
@@ -84,17 +84,9 @@ function restoreView(){
  }catch{/* Invalid preferences can safely be ignored. */}
 }
 restoreView();
-function normalise(raw){
- let v=raw.trim();
- if(!v)return '';
- if(/^\/\//.test(v))v='https:'+v;
- if(!/^https?:\/\//i.test(v))v='https://'+v;
- let url;
- try{url=new URL(v)}catch{throw Error('Enter a valid web address, such as github.com/username.')}
- if(!/^https?:$/.test(url.protocol)||url.username||url.password||!url.hostname.includes('.')||/[\s\\]/.test(v)||!url.hostname.split('.').every(p=>/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/i.test(p)))throw Error('Use a valid HTTP or HTTPS web address.');
- return url.href;
-}
+function normalise(raw){return SharedLinks.normalise(raw)}
 function external(href,inner,title,cls=''){
+ href=SharedLinks.safe(href);if(!href)return '';
  return `<a href="${esc(href)}" target="_blank" rel="noopener noreferrer" class="${cls}" aria-label="${esc(title)}" title="${esc(title)}">${inner}</a>`;
 }
 function socials(u,cls=''){
@@ -143,7 +135,10 @@ const friendBtn=(id,compact=false)=>Campus.friendButton(id,compact);
 function rich(s){
  return s.split('```').map((piece,i)=>{
   if(i%2)return `<pre><code>${esc(piece.replace(/^(cpp|c\+\+|js|javascript|python|sql|java|c)\s*\n/i,''))}</code></pre>`;
-  return nl(piece).replace(/`([^`]+)`/g,'<code>$1</code>').replace(/\*\*([^*]+)\*\*/g,'<strong>$1</strong>').replace(/(^|[\s>])(#[\w]+)/g,'$1<span class="hash">$2</span>');
+  // Parse code and link spans separately so Markdown cannot rewrite escaped URLs.
+  const format=v=>nl(v).replace(/\*\*([^*]+)\*\*/g,'<strong>$1</strong>').replace(/(^|[\s>])(#[\w]+)/g,'$1<span class="hash">$2</span>');
+  return piece.split(/(`[^`]+`)/g).map((v,j)=>j%2?'<code>'+esc(v.slice(1,-1))+'</code>':SharedLinks.richText(v,format)).join('');
+ 
  }).join('');
 }
 function shell(){
@@ -266,6 +261,7 @@ async function loadPhoto(input){
  finally{if(box.dataset.loading===token)delete box.dataset.loading}
 }
 function picture(url,alt){
+ if(url&&!/^data:image\/(jpeg|png|webp);base64,|^\.\/assets\//i.test(url))url=SharedLinks.safe(url);
  return url?`<img class="picture" loading="lazy" referrerpolicy="no-referrer" src="${esc(url)}" alt="${esc(alt)}">`:'';
 }
 
@@ -294,7 +290,7 @@ function profilePage(){
  </section></div>
  <div class="stack"><section class="panel block stack">${heading('Social links',ib('open','edit','edit','Edit profile and links'))}
  <p class="muted">Unconfigured icons open the platform home page. Add a profile URL to personalise them.</p>
- ${Object.entries(services).map(([k,[label,home]])=>external(u.links[k]||home,icon(k)+`<span>${label}</span><small>${esc(u.links[k]?new URL(u.links[k]).hostname:'Default')}</small>`+icon('external',15),label,'service')).join('')}</section></div></div>
+ ${Object.entries(services).map(([k,[label,home]])=>external(u.links[k]||home,icon(k)+`<span>${label}</span><small>${esc(u.links[k]?new URL(SharedLinks.safe(u.links[k])||home).hostname:'Default')}</small>`+icon('external',15),label,'service')).join('')}</section></div></div>
  <div class="stack sub-section">${heading('My posts')}${sharedPosts(u.id)+ownPosts(u.id).map(p=>postCard(p)).join('')||blank('No posts yet','Create your first post in Campus Feed.')}</div>`;
 }
 function editProfile(){
@@ -310,7 +306,8 @@ function editProfile(){
 function composer(){
  return `<form data-form="post" id="composer" class="panel block stack">
  <div class="row start">${avatar(me(),42)}<textarea name="body" rows="3" maxlength="4000" aria-label="Write a post" placeholder="What’s happening on campus, ${esc(me().name.split(' ')[0])}?"></textarea></div>
- ${imageField()}${live()?'<small>Visible to all verified StudyHub accounts.</small>':''}<div class="between"><select name="tag" aria-label="Post category">${opts(categories,'Update')}</select>
+ <label class="share-address">${icon('link',17)}<input aria-label="Share a link" name="link" type="text" inputmode="url" maxlength="1500" placeholder="Share a link, Instagram Reel or video"></label>
+ ${imageField()}${live()?'<small>'+(me().isPrivate?'Only accepted friends can see this post.':'Visible to all verified StudyHub accounts.')+'</small>':''}<div class="between"><select name="tag" aria-label="Post category">${opts(categories,'Update')}</select>
  <button type="submit" class="primary">Post ${icon('arrow',16)}</button></div></form>`;
 }
 function postCard(p,context=''){
@@ -319,7 +316,7 @@ function postCard(p,context=''){
  return `<article class="panel post block">
  <div class="between post-head">${author(u,esc(u.branch)+' · '+timeLabel(p.time))}
  ${compact?'':socials(u,'post-social')}${mine(p.author)?ib('openDelete',p.id,'trash','Delete post'):friendBtn(p.author,true)}</div>
- ${p.tag==='Update'?'':tag(p.tag,'purple')}<div class="copy">${rich(p.body)}</div>
+ ${p.tag==='Update'?'':tag(p.tag,'purple')}<div class="copy">${rich(p.body)}</div>${SharedLinks.card(p.link)}
  ${picture(p.image,`Post by ${u.name}`)}${Studio.playback(p.audio)}
  <div class="actions">
  ${act('heart','heart',p.likes+p.hearts.length,'Like',p.hearts.includes(data.active))}
@@ -390,26 +387,13 @@ function threadDetail(t){
 
 // Academic and campus tools. Shared resources are separate from personal coursework.
 function vault(){
- return `<div class="stack"><div class="between wrap">${searchBox('noteQuery','Search resources…')}${addBtn('newNote','Upload/Add Resource')}</div>
+ return `<div class="stack"><div class="between wrap">${searchBox('noteQuery','Search title, subject or uploader…')}${addBtn('newNote','Upload/Add Resource')}</div>
  ${Academics.card(true)}
- ${Academics.resourceFilters()}${select('Type','type',['All',...types],ui.type)}
+ ${Academics.resourceFilters()}${select('Type','type',['All',...types],ui.type)}${Vault.filter()}
  ${btn('starred','',icon('bookmark',16)+'Bookmarked',ui.starred?'primary':'secondary')}</div>
  <div class="cards" id="results">${noteResults()}</div></div>`;
 }
-function noteResults(){
- return Academics.noteList().filter(Academics.matchNote).map(n=>
- `<article class="panel block note stack"><div class="between"><div class="row wrap">${tag(n.subject)}${tag(n.type,'slate')}</div>${ib('saveNote',n.id,'bookmark','Bookmark',me().saved.includes(n.id)?'engaged':'')}</div>
- <h3>${esc(n.title)}</h3><p class="clip muted">${esc(n.text||n.url)}</p><div class="between">${peerName(who(n.author))}${btn('noteUp',n.id,icon('upvote',16)+(n.base+n.ups.length),n.ups.includes(data.active)?'up':'text-btn','Upvote resource')}</div>
- <div class="row">${btn('resource',n.id,icon('vault',16)+'Open','secondary')}${ib('download',n.id,'download','Download notes as text')}${n.url?external(n.url,icon('external'),'Open source','icon-btn'):''}</div></article>`).join('')||blank('No matching resources','Change the filters or add a resource.');
-}
-function download(n){
- const text=[n.title,n.subject+' · '+n.type,'',n.text,n.url].join('\n');
- const a=document.createElement('a');
- a.href=URL.createObjectURL(new Blob([text],{type:'text/plain;charset=utf-8'}));
- a.download=(n.title.replace(/[^a-z0-9_-]/gi,'-').slice(0,60)||'StudyHub')+'.txt';
- document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),5000);
- toast('Resource text and source saved.');
-}
+function noteResults(){return Vault.results()}
 function highlight(src){
  const token=/(\/\/[^\n]*|#[^\n]*|--[^\n]*|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\b\d+\b|\b(?:if|while|else|def|void|true|false|nullptr|int|struct|class|return|for|const|let|var|function|public|include|new|select|count|from|as|group|by|having|order|join|where|insert|into|values|create|table|and|or|not|import|print|len|self|None)\b)/gi;
  return src.split(token).map((v,i)=>i%2?`<span class="${/^([#]|\/\/|--)/.test(v)?'comment-code':/^["']/.test(v)?'string-code':/^\d/.test(v)?'num-code':'word-code'}">${esc(v)}</span>`:esc(v)).join('');
@@ -484,7 +468,7 @@ function lost(){
 function itemResults(){
  return data.items.filter(o=>(ui.item==='All'||o.type===ui.item)&&contains([o.title,o.where,o.info,o.contact].join(' '),ui.itemQuery)).map(o=>`<article class="panel block stack">${picture(o.image,o.title)}${Studio.playback(o.audio)}
  <div class="between">${tag(o.resolved?'Resolved':o.type,o.resolved?'green':o.type==='Lost'?'rose':'blue')}${timeLabel(o.time)}</div><h3>${esc(o.title)}</h3>
- <p class="row">${icon('lost',16)}${esc(o.where)}</p><p class="muted">${nl(o.info)}</p><p>Contact · ${esc(o.contact)}</p>
+ <p class="row">${icon('lost',16)}${esc(o.where)}</p><p class="muted">${SharedLinks.richText(o.info,nl)}</p><p>Contact · ${SharedLinks.richText(o.contact,nl)}</p>
  <div class="between">${peerName(who(o.author))}${!live()||mine(o.author)?btn('resolve',o.id,o.resolved?'Reopen':'Mark Resolved','secondary'):''}</div></article>`).join('')||blank('No matching items');
 }
 function mess(){
@@ -529,8 +513,8 @@ function suggestions(q=''){
  ...Object.entries(pages).map(([id,t])=>[id,t,'Page',id,'']),
  ...Academics.rows().map(c=>['vault',Curriculum.label(c.code,c.name),'Subject','course/'+c.slot,(Curriculum.aliases[c.code]||[]).join(' ')]),
  ...data.people.map(p=>['profile',p.name,'Student','friends/'+p.id,Campus.locked(p)?'':[p.roll,p.branch,p.skills.join(' ')].join(' ')]),
- ...data.notes.map(n=>['vault',n.title,'Resource','vault/'+n.id,[n.subject,n.type,n.text].join(' ')]),
- ...data.posts.filter(Campus.allowed).map(p=>['feed',p.body.slice(0,90)||'Photo by '+who(p.author).name,'Post','feed/'+p.id,p.body+' '+who(p.author).name]),
+ ...data.notes.map(n=>['vault',n.title,'Resource','vault/'+n.id,[n.subject,n.type,n.text,n.file?.name,who(n.author)?.name].join(' ')]),
+ ...data.posts.filter(Campus.allowed).map(p=>['feed',p.body.slice(0,90)||p.link||'Post by '+who(p.author).name,'Post','feed/'+p.id,[p.body,p.link,who(p.author).name].join(' ')]),
  ...data.threads.map(t=>['discuss',t.title,'Thread','discuss/'+t.id,t.channel+' '+t.body])
  ];
  paletteIndex=0;
@@ -558,10 +542,9 @@ function modalView({kind,id}){
  case 'copy':return ['Share link',`<p>${live()?'Share this link with a verified StudyHub user.':'Copy the address below. Local entries are only available in the same browser.'}</p><input readonly autofocus value="${esc(id)}" aria-label="Share link">`];
  case 'thread':return ['Discussion',threadDetail(thread(id)),'wide'];
  case 'newThread':return ['New Thread',form('newThread',select('Channel','channel',channels.map(c=>'r/'+c),ui.channel)+field('Title','title','','required maxlength="155"')+area('Body','body','','rows="6" required maxlength="7000" placeholder="Use **bold**, `inline code` or triple backticks for a code block."')+field('Flair (optional)','flair','','maxlength="25"'),'Create thread')];
- case 'resource':{
- const n=find(data.notes,id);return ['Study resource',`<div class="stack"><div class="row">${tag(n.subject)}${tag(n.type,'slate')}</div><h2>${esc(n.title)}</h2><div class="copy">${rich(n.text)}</div>
- <div class="row wrap">${n.url?external(n.url,icon('external',16)+'Open source','Open source','primary'):''}${btn('download',n.id,icon('download')+'Download text','secondary')}</div></div>`]}
- case 'newNote':return ['Upload/Add Resource',form('newNote',field('Title','title','','required maxlength="120"')+`<div class="two form-grid">${select('Subject','subject',Campus.subjectsForForm(),ui.subject)}${select('Type','type',types,ui.type)}</div>`+field('Source link (optional)','url','','placeholder="https://…" maxlength="1500"')+area('Description or study text','text','','rows="5" maxlength="60000"')+'<label>Import a text file (.txt or .md)<input type="file" id="textFile" accept=".txt,.md,text/plain,text/markdown"></label><small>Include a source link or text. Download saves the text and source URL.</small>','Add resource')];
+ case 'resource':return Vault.details(id);
+ case 'deleteNote':return Vault.confirmView(id);
+ case 'newNote':return Vault.formView();
  case 'newLab':return ['Add Lab',form('newLab',field('Title','title','','required maxlength="125"')+select('Subject','subject',Campus.subjectsForForm(true))+select('Language','lang',['C++','C','Python','Java','SQL','JavaScript','Other'])+field('Due date (optional)','due','','type="date"')+area('Source code','code','','required rows="8" maxlength="40000" spellcheck="false"'),'Save lab')];
  case 'code':{const l=find(u.labs,id);return ['Code preview',`<div class="stack"><h3>${esc(l.title)}</h3><div>${tag(l.lang)}</div><pre><code>${highlight(l.code)}</code></pre></div>`,'wide']}
  case 'newCard':return ['Add Custom Flashcard',form('newCard',select('Subject','subject',Campus.subjectsForForm())+area('Question','q','','required maxlength="160"')+area('Answer','a','','required maxlength="340" rows="4"'),'Add card')];
@@ -592,6 +575,7 @@ function handle(action,id,el){
  case 'cloud':return Cloud.action(id);
  case 'campus':return Campus.action(id,el);
  case 'market':return Marketplace.action(id,el);
+ case 'vault':return Vault.action(id,el);
  case 'study':return Academics.action(id,el);
  case 'media':return Studio.action(id,el);
  case 'light':return Campus.chooseTheme(({System:'Dark',Dark:'Light',Light:'System'})[Campus.mode()]);
@@ -605,12 +589,12 @@ function handle(action,id,el){
   if(page!=='course')return nav(page,key);
   const subject=Academics.rows().find(row=>row.slot===key);
   if(!subject)return toast('Choose your semester to view this subject.');
-  Object.assign(ui,{noteScope:'My semester',noteQuery:'',type:'All',subject:subject.name,starred:false});
+  Object.assign(ui,{noteScope:'My semester',noteQuery:'',uploader:'',type:'All',subject:subject.name,starred:false});
   return nav('vault');
  }
  case 'accent':u.accent=(u.accent+1)%4;return commit(['Ocean blue','Lavender','Mint','Sunset'][u.accent]+' accent');
  case 'choose':{
- const [key,value]=id.split(':');if(key==='noteScope')ui.subject='All';ui[key]=key==='day'?days.indexOf(value):value;return draw()}
+ const [key,value]=id.split(':');if(key==='noteScope'){ui.subject='All';ui.uploader=''}ui[key]=key==='day'?days.indexOf(value):value;return draw()}
 
  case 'savePost':case 'saveNote':flip(u.saved,id);return commit(u.saved.includes(id)?'Bookmarked':'Bookmark removed');
  case 'heart':flip(post(id).hearts,u.id);return commit();
@@ -636,8 +620,8 @@ function handle(action,id,el){
  const [tid,cid]=id.split(':'),t=thread(tid),target=tid===cid?t:find(t.comments,cid),v=action==='upvote'?1:-1;
  target.votes[u.id]=target.votes[u.id]===v?0:v;return commit()}
  case 'starred':ui.starred=!ui.starred;return draw();
- case 'noteUp':flip(find(data.notes,id).ups,u.id);return commit();
- case 'download':return download(find(data.notes,id));
+ case 'noteUp':{const n=find(data.notes,id);if(!n)return toast('Material unavailable.');flip(n.ups,u.id);return commit()}
+ case 'download':return VaultFiles.download(find(data.notes,id));
  case 'resource':case 'code':return openModal(action,id);
  case 'done':{const l=find(u.labs,id);l.done=!l.done;return commit(l.done?'Lab completed':'Marked pending')}
  case 'flip':el.setAttribute('aria-pressed',el.classList.toggle('flipped'));return;
@@ -654,16 +638,21 @@ function handle(action,id,el){
  case 'resolve':{const o=find(data.items,id);if(!o||(live()&&!mine(o.author)))return;o.resolved=!o.resolved;return commit(o.resolved?'Item resolved':'Report reopened')}
  case 'poll':u.poll=u.poll===+id?-1:+id;return commit(u.poll===-1?'Vote withdrawn':'Vote saved');
  case 'switch':return switchTo(id);
- case 'confirmReset':try{localStorage.removeItem(KEY+'.views')}catch{toast('Could not reset preferences. Check local storage.');return}data=seed();return switchTo('om');
+ case 'confirmReset':try{localStorage.removeItem(KEY+'.views')}catch{toast('Could not reset preferences. Check local storage.');return}data=seed();VaultFiles.reset();return switchTo('om');
  }
 }
 function submit(formEl){
  const kind=formEl.dataset.form,target=formEl.dataset.id,u=me(),time=Date.now(),id=(live()?u.id+'_':'')+uid(),author=u.id;
  if(kind==='cloud')return Cloud.submitForm(formEl);
  if(live()&&['signup','otp'].includes(kind))return;
+ if(formEl.dataset.loading)return;
+ if(kind==='newNote'&&formEl.querySelector('[data-loading]'))return toast('Wait for the file to finish loading.');
  if(formEl.querySelector('[data-loading]'))return toast(kind==='market'?'Wait for the item photo to finish compressing.':'Stop recording and wait for the preview before submitting.');
  const f=Object.fromEntries([...new FormData(formEl)].filter(([,v])=>typeof v==='string').map(([k,v])=>[k,v.trim()]));
  if($$('[required]',formEl).some(i=>!i.value.trim()))return toast('Fill in all required fields.');
+ if(['post','comment','newThread','reply','newNote','edit','newItem','campus','market'].includes(kind)){
+  for(const [k,v] of Object.entries(f))if(!['upload','audio'].includes(k)&&v)SharedLinks.check(v);
+ }
  if(kind==='market')return Marketplace.submit(formEl,f);
  if(kind==='campus')return Campus.submit(formEl,f);
  if(kind==='semester')return Academics.submit(f);
@@ -692,8 +681,8 @@ function submit(formEl){
  Object.assign(u,{name:f.name,branch:f.branch||u.branch,year:+f.year||u.year,bio:f.bio,roll:f.roll,skills:f.skills.split(',').map(x=>x.trim()).filter(Boolean),links,photo:f.remove?'':f.upload||u.photo});
  msg='Profile updated';break}
  case 'post':
- if(!image&&!f.audio&&!f.body)return toast('Add text, a photo or a voice note to post.');
- data.posts.unshift({id,author,time,body:f.body,tag:f.tag,image,audio:f.audio||'',likes:0,boosts:0,hearts:[],shares:[],replies:[]});
+ if(!image&&!f.audio&&!f.body&&!f.link)return toast('Add text, a link, a photo or a voice note to post.');
+ data.posts.unshift({id,author,time,body:f.body,tag:f.tag,link:normalise(f.link),image,audio:f.audio||'',likes:0,boosts:0,hearts:[],shares:[],replies:[]});
  ui.feed='For You';msg=live()?'Post added':'Post published locally';break;
  case 'comment':post(target).replies.push({id,author,time,body:f.body});keep=true;break;
  case 'newThread':
@@ -702,10 +691,10 @@ function submit(formEl){
  case 'reply':
  thread(target).comments.push({id,author,time,parent:f.parent,body:f.body,base:0,votes:{}});
  overlay.reply=null;keep=true;msg='Reply added';break;
- case 'newNote':
- if(!f.url&&!f.text)return toast('Add a source link or study text.');
- data.notes.unshift({id,author,time,term:Academics.term(),title:f.title,type:f.type,subject:f.subject,text:f.text,url:normalise(f.url),ups:[],base:0});
- Object.assign(ui,{type:'All',subject:'All',noteQuery:'',starred:false});msg='Resource added';break;
+ case 'newNote':{
+  const note={id,author,time,term:Academics.term(),title:f.title,type:f.type,subject:f.subject,text:f.text||'',url:normalise(f.url),ups:[],base:0};
+  if(!Vault.canSubmit(formEl,note))return;
+  data.notes.unshift(note);Vault.resetFilters();msg='Resource added';break}
  case 'newLab':u.labs.unshift({...f,id,term:Academics.term(),done:false});ui.lab='All';msg='Lab added';break;
  case 'newCard':u.cards.push({id,...f,term:Academics.term()});ui.deck=[];ui.card=Academics.cards().length-1;msg='Flashcard added';break;
  case 'newEvent':u.events.push({id,...f,term:Academics.term()});ui.date=f.date;msg='Event added';break;
@@ -735,7 +724,7 @@ document.addEventListener('click',e=>{
  }
 });
 document.addEventListener('submit',e=>{
- e.preventDefault();try{submit(e.target)}catch(err){toast(err.message);if(!(err instanceof Error&&err.message.includes('web address')))throw err}
+ e.preventDefault();try{submit(e.target)}catch(err){if(err instanceof SharedLinks.LinkError)return toast(err.message);toast('Unable to save. Check the form and try again.');throw err}
 });
 document.addEventListener('input',e=>{
  const el=e.target;
@@ -757,11 +746,7 @@ document.addEventListener('change',async e=>{
  if(el.dataset.search)rememberView();
  if(el.matches('[data-photo]'))return el.form?.dataset.form==='edit'?Photo.pick(el):loadPhoto(el);
  if(el.matches('[data-fallback]'))await Studio.fallback(el);
- if(el.id==='textFile'&&el.files[0]){
- const file=el.files[0];
- if(file.size>60000||!/\.(txt|md)$/i.test(file.name)){el.value='';return toast('Choose a .txt or .md file under 60 KB.')}
- el.dataset.loading='yes';try{el.form.elements.text.value=await file.text()}catch{toast('Unable to read the file.')}finally{delete el.dataset.loading}
- }
+ if(el.id==='textFile')return Vault.picked(el);
 });
 document.addEventListener('error',e=>{
  const el=e.target;if(el.tagName!=='IMG')return;

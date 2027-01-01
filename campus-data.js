@@ -92,9 +92,9 @@ const CampusData=(()=>{
    }
    const media=x=>({image:image(x.image)||asURL(x.image),audio:audio(x.audio)});
    const vote=()=>({base:0,votes:Object.create(null)});
-   if(!u.locked)collect('posts',posts,x=>({...media(x),body:text(x.body,4000),tag:choice(categories,x.tag),likes:0,boosts:0,hearts:[],shares:[],replies:[]}));
+   if(!u.locked)collect('posts',posts,x=>({...media(x),body:text(x.body,4000),link:asURL(x.link),tag:choice(categories,x.tag),likes:0,boosts:0,hearts:[],shares:[],replies:[]}));
    collect('threads',threads,x=>({...vote(),channel:choice(channels,x.channel),title:text(x.title,155),flair:text(x.flair,25),body:text(x.body),comments:[]}));
-   collect('notes',notes,x=>({term:Campus.validKey(x.term)?x.term:'',subject:text(x.subject,80)||'Other',type:choice(types,x.type),title:text(x.title,120),url:asURL(x.url),text:text(x.text,60000),base:0,ups:[]}));
+   collect('notes',notes,x=>({term:Campus.validKey(x.term)?x.term:'',subject:text(x.subject,80)||'Other',type:choice(types,x.type),title:text(x.title,120),url:asURL(x.url),file:VaultFiles.descriptor(x.file),text:text(x.text,60000),base:0,ups:[]}));
    collect('items',items,x=>({...media(x),title:text(x.title,100),type:choice(['Lost','Found'],x.type),where:text(x.where,100),info:text(x.info,500),contact:text(x.contact,150),resolved:x.resolved===true}));
    collect('replies',replies,x=>({target:text(x.target,150),body:text(x.body,1200)}));
    collect('comments',comments,x=>({...vote(),target:text(x.target,150),parent:text(x.parent,150),body:text(x.body)}));
@@ -131,7 +131,7 @@ const CampusData=(()=>{
   }
   const react=(o,x)=>{if(Object.values(x).some(Boolean))out[prefix+'reactions/'+o.id]=encode(x)};
   for(const p of state.posts){
-   own('posts',p,'body tag image audio');
+   own('posts',p,'body tag image audio link');
    react(p,{like:p.hearts.includes(id),repost:p.shares.includes(id)});
    for(const reply of p.replies)own('replies',reply,'body',{target:p.id});
   }
@@ -140,7 +140,7 @@ const CampusData=(()=>{
    for(const c of t.comments)own('comments',c,'parent body',{target:t.id});
    for(const o of [t,...t.comments])react(o,{vote:o.votes[id]||0});
   }
-  for(const n of state.notes){own('notes',n,'title subject type url text term');react(n,{up:n.ups.includes(id)})}
+  for(const n of state.notes){own('notes',n,'title subject type url text term file');react(n,{up:n.ups.includes(id)})}
   for(const item of state.items)own('items',item,'title type info where contact image audio resolved');
   return out;
  }

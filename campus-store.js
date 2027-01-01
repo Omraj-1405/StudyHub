@@ -189,6 +189,7 @@ const CampusStore=(()=>{
    emit(community);
   }
   w.listeners.push(()=>{if(active===state)active=null;for(const off of state.stops.values())off()});
+  state.refresh=rebuild;
   subscribe(col('users'),'users',items=>{state.users=new Map(items.map(u=>[u.key,u]))});
   subscribe(col('campus'),'campus',items=>{state.records=items});
   both('friendships','from','to','friends');
@@ -225,6 +226,52 @@ const CampusStore=(()=>{
   if(type==='removeFood')return F.deleteDoc(doc('foodContacts/'+key));
   throw Error('Unknown action.');
  }
+ // Keep only metadata in the real-time stream. Download the chosen file on demand.
+ function notePath(author,id){
+  if(!valid(author)||!valid(id)||!id.startsWith(author+'_'))throw Error('Invalid material ID.');
+  return 'campus/'+author+'~notes~'+id;
+ }
+ async function publishAttachment(note,bytes){
+  if(!active||active.id!==note.author)throw Error('Account changed.');
+  const path=notePath(note.author,note.id),batch=F.writeBatch(db);
+  const file=VaultFiles.descriptor(note.file);
+  if(!file||file.size!==bytes.byteLength)throw Error('Invalid attachment.');
+  const {time,term,title,type,subject,text,url}=note;
+  const value=JSON.stringify({time,term,title,type,subject,text,url,file});
+  if(value.length>150000)throw Error('Shorten the material description.');
+  writeRecord(batch,note.author,'notes',note.id,value);
+  for(let offset=0;offset<bytes.length;offset+=VaultFiles.partSize){
+   const part=offset/VaultFiles.partSize;
+   batch.set(doc(path+'/parts/'+part),{content:F.Bytes.fromUint8Array(bytes.subarray(offset,offset+VaultFiles.partSize))});
+  }
+  await batch.commit();
+ }
+ async function readAttachment(note){
+  const state=active,meta=VaultFiles.descriptor(note.file);
+  if(!state||!meta)throw Error('Unavailable.');
+  const path=notePath(note.author,note.id),bytes=new Uint8Array(meta.size);
+  const count=Math.ceil(meta.size/VaultFiles.partSize);
+  await Promise.all(Array.from({length:count},async(_,i)=>{
+   const slice=await get(path+'/parts/'+i);
+   const block=slice?.content?.toUint8Array(),start=i*VaultFiles.partSize;
+   if(active!==state||block?.length!==Math.min(meta.size-start,VaultFiles.partSize))throw Error('Incomplete attachment.');
+   bytes.set(block,start);
+  }));
+  return bytes;
+ }
+ async function removeNote(note){
+  if(!active||active.id!==note.author&&active.users.get(active.id)?.isCreator!==true)throw Error('Only the uploader or Creator can remove this material.');
+  const path=notePath(note.author,note.id);
+  const file=VaultFiles.descriptor(note.file);
+  if(!file)return F.deleteDoc(doc(path));
+  return deleteAttachment(path,file);
+ }
+ async function deleteAttachment(path,file){
+  const batch=F.writeBatch(db);
+  for(let i=0;i<Math.ceil(file.size/VaultFiles.partSize);i++)batch.delete(doc(path+'/parts/'+i));
+  batch.delete(doc(path));
+  await batch.commit();
+ }
  async function erase(id){
   const info=await get('accountDetails/'+id);
   if(!info)throw Error('Missing phone record.');
@@ -232,7 +279,13 @@ const CampusStore=(()=>{
   const refs=await Promise.all([all('users/'+id+'/wall'),...['campus uid','friendships from','friendships to','rides host','rideRequests host','rideRequests student'].map(s=>{
    const [name,field]=s.split(' ');return all(by(name,field,id));
   })]);
-  const records=refs.flat();
+  const records=[];
+  for(const row of refs.flat()){
+   const resource=row.data();
+   const file=resource.kind==='notes'&&VaultFiles.descriptor(json(resource.value).file);
+   if(file)await deleteAttachment(notePath(id,resource.id),file);
+   else records.push(row);
+  }
   for(let i=0;i<records.length;i+=100){
    const b=F.writeBatch(db);records.slice(i,i+100).forEach(r=>b.delete(r.ref));await b.commit();
   }
@@ -240,5 +293,5 @@ const CampusStore=(()=>{
   b.delete(doc('phoneIndex/'+info.phone));b.delete(doc('accountDetails/'+id));b.delete(doc('users/'+id));
   await b.commit();
  }
- return {init,checkNumber,phoneField,enrol,prepare,listen,save,act,erase,state:()=>active,duplicate,number};
+ return {init,checkNumber,phoneField,enrol,prepare,listen,save,act,erase,publishAttachment,readAttachment,removeNote,state:()=>active,duplicate,number};
 })();

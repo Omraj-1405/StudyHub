@@ -82,7 +82,7 @@ const Academics=(()=>{
  function finish(label){
   if(!save())return;
   closeAll();
-  Object.assign(ui,{subject:'All',type:'All',starred:false,noteQuery:'',noteScope:'My semester',lab:'All',deck:[],card:0,termAsked:true});
+  Object.assign(ui,{subject:'All',type:'All',starred:false,noteQuery:'',uploader:'',noteScope:'My semester',lab:'All',deck:[],card:0,termAsked:true});
   rememberView();draw();toast(label);
  }
  function submit(f){
@@ -127,7 +127,7 @@ const Academics=(()=>{
   const r=rows().find(c=>Curriculum.matches(n.subject,c));
   const subject=ui.subject==='All'||n.subject===ui.subject||r&&Curriculum.matches(ui.subject,r);
   return subject&&(ui.type==='All'||n.type===ui.type)&&(!ui.starred||me().saved.includes(n.id))&&
-   contains([n.subject,n.type,n.title,n.text,r?.code,r?.name,...(Curriculum.aliases[r?.code]||[])].join(' '),ui.noteQuery);
+   contains([n.subject,n.type,n.title,n.text,n.file?.name,n.url,who(n.author)?.name,r?.code,r?.name,...(Curriculum.aliases[r?.code]||[])].join(' '),ui.noteQuery);
  }
  function eventSubject(){
   return term()?select('Subject (optional)','subject',['',...subjects()],''):'';
