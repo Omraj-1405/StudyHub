@@ -16,7 +16,7 @@ const CampusData=(()=>{
  const order=(a,b)=>a.time-b.time||a.id.localeCompare(b.id);
  const now=()=>Date.now()+300000;
  const from=c=>({id:c.id,author:c.author,time:c.time,body:text(c.body)});
- const personal='roll friends saved labs events cards courses priorCredits priorGpa accent light';
+ const personal='roll friends saved labs events cards courses priorCredits priorGpa accent light term selections baselines';
  const publicFields='name branch year bio links photo skills';
  function profile(u){return encode({...pick(u,publicFields),friendCount:u.friends.length})}
  function readProfile(id,raw,user){
@@ -39,16 +39,32 @@ const CampusData=(()=>{
  }
  function readPrivate(u,s){
   const p=parse(s);
+  // Semester choices, grades, attendance and personal work are owner-only.
+  u.term=p.term==='legacy'||Campus.validKey(p.term)?p.term:'';
+  u.selections={};u.baselines={};
+  for(const [key,picks] of Object.entries(obj(p.selections))){
+   if(!Campus.validKey(key))continue;
+   u.selections[key]=Object.fromEntries(Object.entries(obj(picks)).filter(([slot])=>validID(slot)).map(([slot,v])=>[slot,text(v,80)]));
+  }
+  for(const [key,g] of Object.entries(obj(p.baselines))){
+   if(Campus.branchList.includes(key))u.baselines[key]={priorCredits:num(g?.priorCredits,10000),priorGpa:num(g?.priorGpa,10)};
+  }
+  if(Campus.validKey(u.term)){
+   const [branch,year]=u.term.split('_');u.branch='B.Tech '+branch;u.year=+year;
+  }
   u.roll=text(p.roll,24);
   for(const k of ['friends','saved'])u[k]=[...new Set(list(p[k]).filter(validID))];
   u.priorCredits=num(p.priorCredits,10000);u.priorGpa=num(p.priorGpa,10);
   u.accent=choice([0,1,2,3],p.accent);u.light=!!p.light;
   const records=k=>list(p[k]).filter(x=>validID(x?.id));
+  const key=x=>Campus.validKey(x.term)?x.term:'';
   const date=s=>typeof s==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(s)?s:'';
-  u.labs=records('labs').map(x=>({id:x.id,subject:text(x.subject,80)||'Other',title:text(x.title,125),lang:text(x.lang,20),code:text(x.code,40000),due:date(x.due),done:!!x.done}));
-  u.cards=records('cards').map(x=>({id:x.id,subject:text(x.subject,80)||'Other',q:text(x.q,160),a:text(x.a,340)}));
-  u.events=records('events').map(x=>({id:x.id,title:text(x.title,100),kind:choice(kinds,x.kind),date:date(x.date),time:/^\d\d:\d\d$/.test(x.time)?text(x.time,5):'10:00'})).filter(x=>x.date);
-  u.courses=records('courses').map(x=>({id:x.id,name:text(x.name,60),grade:num(x.grade,10),credits:num(x.credits,100),total:num(x.total,10000),attended:num(x.attended,num(x.total,10000))}));
+  u.labs=records('labs').map(x=>({id:x.id,term:key(x),subject:text(x.subject,80)||'Other',title:text(x.title,125),lang:text(x.lang,20),code:text(x.code,40000),due:date(x.due),done:!!x.done}));
+  u.cards=records('cards').map(x=>({id:x.id,term:key(x),subject:text(x.subject,80)||'Other',q:text(x.q,160),a:text(x.a,340)}));
+  u.events=records('events').map(x=>({id:x.id,term:key(x),subject:text(x.subject,80),title:text(x.title,100),kind:choice(kinds,x.kind),date:date(x.date),time:/^\d\d:\d\d$/.test(x.time)?text(x.time,5):'10:00'})).filter(x=>x.date);
+  u.courses=records('courses').map(x=>({id:x.id,term:key(x),slot:validID(x.slot)?x.slot:'',choice:text(x.choice,80),hidden:x.hidden===true,
+   name:text(x.name,80),grade:x.grade==null?null:num(x.grade,10),credits:x.credits==null?null:num(x.credits,100),
+   total:num(x.total,10000),attended:num(x.attended,num(x.total,10000))}));
  }
  // Derive authors from the database path, never from a submitted name or author field.
  // Keep reaction counts computed from each verified user's own row.
@@ -78,7 +94,7 @@ const CampusData=(()=>{
    const vote=()=>({base:0,votes:Object.create(null)});
    if(!u.locked)collect('posts',posts,x=>({...media(x),body:text(x.body,4000),tag:choice(categories,x.tag),likes:0,boosts:0,hearts:[],shares:[],replies:[]}));
    collect('threads',threads,x=>({...vote(),channel:choice(channels,x.channel),title:text(x.title,155),flair:text(x.flair,25),body:text(x.body),comments:[]}));
-   collect('notes',notes,x=>({subject:text(x.subject,80)||'Other',type:choice(types,x.type),title:text(x.title,120),url:asURL(x.url),text:text(x.text,60000),base:0,ups:[]}));
+   collect('notes',notes,x=>({term:Campus.validKey(x.term)?x.term:'',subject:text(x.subject,80)||'Other',type:choice(types,x.type),title:text(x.title,120),url:asURL(x.url),text:text(x.text,60000),base:0,ups:[]}));
    collect('items',items,x=>({...media(x),title:text(x.title,100),type:choice(['Lost','Found'],x.type),where:text(x.where,100),info:text(x.info,500),contact:text(x.contact,150),resolved:x.resolved===true}));
    collect('replies',replies,x=>({target:text(x.target,150),body:text(x.body,1200)}));
    collect('comments',comments,x=>({...vote(),target:text(x.target,150),parent:text(x.parent,150),body:text(x.body)}));
@@ -124,7 +140,7 @@ const CampusData=(()=>{
    for(const c of t.comments)own('comments',c,'parent body',{target:t.id});
    for(const o of [t,...t.comments])react(o,{vote:o.votes[id]||0});
   }
-  for(const n of state.notes){own('notes',n,'title subject type url text');react(n,{up:n.ups.includes(id)})}
+  for(const n of state.notes){own('notes',n,'title subject type url text term');react(n,{up:n.ups.includes(id)})}
   for(const item of state.items)own('items',item,'title type info where contact image audio resolved');
   return out;
  }

@@ -61,7 +61,7 @@ function save(){
 }
 if(!previous&&!volatile)save();
 // View preferences are per account. Date-sensitive choices reset on the next day.
-const defaults=()=>({feed:'For You',directory:'All Students',peerQuery:'',sort:'Hot',channel:'All',subject:'All',type:'All',noteQuery:'',starred:false,lab:'All',card:0,deck:[],date:dateKey(),item:'All',itemQuery:'',day:(new Date().getDay()+6)%7});
+const defaults=()=>({feed:'For You',directory:'All Students',peerQuery:'',sort:'Hot',channel:'All',subject:'All',type:'All',noteQuery:'',noteScope:'My semester',starred:false,lab:'All',card:0,deck:[],date:dateKey(),item:'All',itemQuery:'',day:(new Date().getDay()+6)%7});
 let ui=defaults(), current='dashboard', overlay=null, backStack=[], collapsed=new Set(), paletteIndex=0, otp=null;
 function rememberView(){
  if(volatile||live())return;
@@ -187,7 +187,7 @@ function route(){
  current=Object.hasOwn(pages,key)?key:'dashboard';
  document.title=pages[current]+' · StudyHub - Campus OS (JUET Guna)';
  draw();window.scrollTo(0,0);main.focus({preventScroll:true});
- if(!id)return;
+ if(!id){Academics.welcome();return}
  const kind=({feed:post(id)&&'post',discuss:thread(id)&&'thread',friends:who(id)&&'peer',vault:find(data.notes,id)&&'resource'})[current];
  if(kind)openModal(kind,id,true);
  else if(!live()&&id.includes('_')&&typeof Cloud!=='undefined'&&!Cloud.completing())Cloud.action('home');
@@ -276,14 +276,14 @@ function sharedPosts(id){
 function idCard(u){
  const self=mine(u.id);
  return `<section class="panel id-card"><div class="between"><span class="eyebrow">JUET Guna &nbsp; / &nbsp; Student ID</span>${icon('cap',26)}</div>
- <div class="id-main">${avatar(u,86)}<div><h2>${esc(u.name)}${Campus.badge(u)}</h2><div>${esc(u.branch)} · Year ${esc(u.year)}</div><small>${esc(u.roll||(live()&&!self?'Private roll number':'Roll number not set'))}</small></div></div>
+ <div class="id-main">${avatar(u,86)}<div><h2>${esc(u.name)}${Campus.badge(u)}</h2><div>${esc(u.branch)} · Year ${esc(u.year)}${self&&Academics.term()?` · Semester ${Academics.planFor().semester}`:''}</div><small>${esc(u.roll||(live()&&!self?'Private roll number':'Roll number not set'))}</small></div></div>
  <p>${esc(campus)}</p><p class="bio">${nl(u.bio)}</p>${socials(u)}
  <div class="id-stats">${[[u.friendCount??u.friends.length,'Friends'],[ownPosts(u.id).length,'Posts'],[karma(u.id),'Karma']].map(([v,n])=>`<div><b>${v}</b><small>${n}</small></div>`).join('')}</div>
  ${self?btn('open','edit',icon('edit',16)+'Edit Profile &amp; Links','primary'):friendBtn(u.id)}</section>`;
 }
 function profilePage(){
  const u=me();
- return `<div class="two"><div class="stack">${idCard(u)}${Campus.settings()}${Studio.privacy()}<section class="panel block stack">${typeof Cloud==='undefined'?'':Cloud.panel()}
+ return `<div class="two"><div class="stack">${idCard(u)}${Academics.card()}${Campus.settings()}${Studio.privacy()}<section class="panel block stack">${typeof Cloud==='undefined'?'':Cloud.panel()}
  ${live()?'':`<div class="stack">${heading('Local accounts')}
  <div>${esc(u.email)}<small>Demo sign-in on this device</small></div>
  ${btn('open','accounts',icon('user')+'Switch account / Sign up','secondary')}
@@ -300,7 +300,7 @@ function editProfile(){
  return form('edit',`<div class="row wrap">${avatar(u,54)}${imageField(false)}</div>
  ${u.photo?'<label class="row"><input name="remove" type="checkbox"> Restore default avatar</label>':''}
  <div class="two form-grid">${field('Name','name',u.name,'required maxlength="50"')}${field(live()?'Roll number (private)':'Roll number','roll',u.roll,'maxlength="24"')}
- ${field('Branch','branch',u.branch,'required maxlength="45"')}${select('Year','year',[1,2,3,4,5,6],u.year)}</div>
+ ${Academics.profileFields(u)}</div>
  ${area('Bio','bio',u.bio,'maxlength="380" rows="3"')}${field('Skills, separated by commas','skills',u.skills.join(', '),'maxlength="140"')}
  <h3>Social profiles</h3><small>Paste full URLs or omit https://. Blank fields use the platform home page.</small>
  ${Object.entries(services).map(([k,[label,home]])=>field(label,k,u.links[k]||'',`placeholder="${home}…" maxlength="1000" inputmode="url"`)).join('')}`,'Save changes');
@@ -389,13 +389,13 @@ function threadDetail(t){
 // Academic and campus tools. Shared resources are separate from personal coursework.
 function vault(){
  return `<div class="stack"><div class="between wrap">${searchBox('noteQuery','Search resources…')}${addBtn('newNote','Upload/Add Resource')}</div>
- <section class="panel block stack">${heading('Subjects')}${Campus.catalog()}</section>
- <div class="row wrap filters">${select('Subject','subject',['All',...new Set([...Campus.subjectsForForm(),...data.notes.map(n=>n.subject)])],ui.subject)}${select('Type','type',['All',...types],ui.type)}
+ ${Academics.card(true)}
+ ${Academics.resourceFilters()}${select('Type','type',['All',...types],ui.type)}
  ${btn('starred','',icon('bookmark',16)+'Bookmarked',ui.starred?'primary':'secondary')}</div>
  <div class="cards" id="results">${noteResults()}</div></div>`;
 }
 function noteResults(){
- return data.notes.filter(n=>(ui.subject==='All'||n.subject===ui.subject)&&(ui.type==='All'||n.type===ui.type)&&(!ui.starred||me().saved.includes(n.id))&&contains([n.subject,n.type,n.title,n.text].join(' '),ui.noteQuery)).map(n=>
+ return Academics.noteList().filter(Academics.matchNote).map(n=>
  `<article class="panel block note stack"><div class="between"><div class="row wrap">${tag(n.subject)}${tag(n.type,'slate')}</div>${ib('saveNote',n.id,'bookmark','Bookmark',me().saved.includes(n.id)?'engaged':'')}</div>
  <h3>${esc(n.title)}</h3><p class="clip muted">${esc(n.text||n.url)}</p><div class="between">${peerName(who(n.author))}${btn('noteUp',n.id,icon('upvote',16)+(n.base+n.ups.length),n.ups.includes(data.active)?'up':'text-btn','Upvote resource')}</div>
  <div class="row">${btn('resource',n.id,icon('vault',16)+'Open','secondary')}${ib('download',n.id,'download','Download notes as text')}${n.url?external(n.url,icon('external'),'Open source','icon-btn'):''}</div></article>`).join('')||blank('No matching resources','Change the filters or add a resource.');
@@ -413,21 +413,21 @@ function highlight(src){
  return src.split(token).map((v,i)=>i%2?`<span class="${/^([#]|\/\/|--)/.test(v)?'comment-code':/^["']/.test(v)?'string-code':/^\d/.test(v)?'num-code':'word-code'}">${esc(v)}</span>`:esc(v)).join('');
 }
 function deck(){
- const set=[...data.cards,...me().cards];
+ const set=Academics.cards();if(!set.length)return null;
  if(ui.deck.length!==set.length||ui.deck.some(id=>!find(set,id)))ui.deck=set.map(c=>c.id);
  ui.card=(ui.card+set.length)%set.length;return find(set,ui.deck[ui.card]);
 }
 function flash(){
- const c=deck();
+ const c=deck();if(!c)return blank('No cards for this semester yet','Start a deck with your first question.')+addBtn('newCard','Add Custom Flashcard');
  return `<div class="between"><span class="row">${tag(c.subject)}<small>${ui.card+1} of ${ui.deck.length}</small></span>${btn('shuffle','',icon('shuffle',16)+'Shuffle','text-btn')}</div>
  ${btn('flip','',`<span class="card-inner"><span class="front"><small>QUESTION</small><strong>${esc(c.q)}</strong><small>Tap to reveal</small></span><span class="back"><small>ANSWER</small><span>${esc(c.a)}</span><small>Tap to flip back</small></span></span>`,'flash','Flip flashcard','aria-pressed="false"')}
  <div class="between">${btn('card','-1',icon('prev',15)+'Prev','secondary')}${btn('card','1','Next'+icon('next',15),'secondary')}</div>
  ${addBtn('newCard','Add Custom Flashcard')}`;
 }
 function labs(){
- return `<div class="two lab-grid"><section class="stack">${heading('Lab checklist',addBtn('newLab','Add Lab'))}
+ return `${Academics.card()}<div class="two lab-grid sub-section"><section class="stack">${heading('Lab checklist',addBtn('newLab','Add Lab'))}
  ${tabs('lab',['All','Pending','Done'],ui.lab)}
- ${me().labs.filter(l=>ui.lab==='All'||l.done===(ui.lab==='Done')).map(l=>`<article class="panel block stack"><div class="row wrap">${tag(l.subject)}${tag(l.lang,'slate')}${l.due?tag('Due '+l.due,'gold'):''}</div>
+ ${Academics.labs().filter(l=>ui.lab==='All'||l.done===(ui.lab==='Done')).map(l=>`<article class="panel block stack"><div class="row wrap">${tag(l.subject)}${tag(l.lang,'slate')}${l.due?tag('Due '+l.due,'gold'):''}</div>
  <h3 class="${l.done?'strike':''}">${esc(l.title)}</h3><div class="between">${btn('done',l.id,icon('check',16)+(l.done?'Done':'Pending'),'tag '+(l.done?'green':'gold'),'Toggle lab status',`aria-pressed="${l.done}"`)}
  ${btn('code',l.id,icon('code',16)+'Preview code','text-btn')}</div></article>`).join('')||blank('No labs here','Add a lab or select another status.')}</section>
  <section class="stack"><h2>Viva flashcards</h2><div id="deck" class="panel block stack">${flash()}</div></section></div>`;
@@ -438,23 +438,18 @@ function calendar(){
  const grid=Array.from({length:Math.ceil((last+start)/7)*7},(_,i)=>{
   const d=i-start+1;
   if(d<1||d>last)return '<div class="day outside"></div>';
-  const key=dateKey(new Date(y,m,d)),events=me().events.filter(e=>e.date===key).sort(byDate);
-  return btn('date',key,`<b>${d}</b><span class="dots">${events.slice(0,2).map(e=>`<span class="badge ${kindColor(e.kind)}"><span>${esc(e.title)}</span></span>`).join('')}${events.length>2?`<small>+${events.length-2}</small>`:''}</span>`,`day ${key===ui.date?'chosen':''} ${key===dateKey()?'today':''}`,`${key} · ${events.length} events`);
+  const key=dateKey(new Date(y,m,d)),events=Academics.events().filter(e=>e.date===key).sort(byDate);
+  return btn('date',key,`<b>${d}</b><span class="dots">${events.slice(0,2).map(e=>`<span class="badge ${kindColor(e.kind)}"><span>${esc(Academics.eventTitle(e))}</span></span>`).join('')}${events.length>2?`<small>+${events.length-2}</small>`:''}</span>`,`day ${key===ui.date?'chosen':''} ${key===dateKey()?'today':''}`,`${key} · ${events.length} events`);
  }).join('');
- const events=me().events.filter(e=>e.date===ui.date).sort(byDate);
- return `<div class="stack"><div class="between wrap"><div class="row">${ib('month','-1','prev','Previous month')}<h2>${fmt(date,{month:'long',year:'numeric'})}</h2>${ib('month','1','next','Next month')}</div>
+ const events=Academics.events().filter(e=>e.date===ui.date).sort(byDate);
+ return `<div class="stack">${Academics.card()}<div class="between wrap"><div class="row">${ib('month','-1','prev','Previous month')}<h2>${fmt(date,{month:'long',year:'numeric'})}</h2>${ib('month','1','next','Next month')}</div>
  <div class="row">${btn('date',dateKey(),'Today','secondary')}${addBtn('newEvent','Add Event')}</div></div>
  <div class="row wrap">${kinds.map(k=>tag(k,kindColor(k))).join('')}</div>
  <div class="panel month">${days.map(day=>`<div class="weekday">${day}</div>`).join('')}${grid}</div>
  <div class="panel block stack">${heading(fmt(date,{weekday:'long',day:'numeric',month:'long'}))}
- ${events.map(e=>`<div class="row event">${tag(e.kind,kindColor(e.kind))}<b>${e.time}</b><span class="grow">${esc(e.title)}</span>${ib('deleteEvent',e.id,'trash','Delete event')}</div>`).join('')||'<p class="muted">No events scheduled for this day.</p>'}</div></div>`;
+ ${events.map(e=>`<div class="row event">${tag(e.kind,kindColor(e.kind))}<b>${e.time}</b><span class="grow">${esc(Academics.eventTitle(e))}</span>${ib('deleteEvent',e.id,'trash','Delete event')}</div>`).join('')||'<p class="muted">No events scheduled for this day.</p>'}</div></div>`;
 }
-function gradesFor(u){
- const sum=fn=>u.courses.reduce((s,c)=>s+fn(c),0);
- const credits=sum(c=>c.credits),points=sum(c=>c.credits*c.grade),total=sum(c=>c.total),attended=sum(c=>c.attended);
- const all=credits+u.priorCredits;
- return {sgpa:credits?(points/credits).toFixed(2):'—',cgpa:all?((points+u.priorCredits*u.priorGpa)/all).toFixed(2):'—',total,attended,attendance:percent(attended,total)};
-}
+const gradesFor=u=>Academics.summaryFor(u);
 const percent=(a,t)=>t?(100*a/t).toFixed(1).replace(/\.0$/,'')+'%':'—';
 function advice(a,t){
  if(t===0)return 'Enter held and attended classes.';
@@ -466,39 +461,20 @@ function advice(a,t){
 }
 function gradeSummary(){
  const g=gradesFor(me());
- return `<div class="panel block stack tight"><small>Semester GPA</small><strong class="metric">${g.sgpa}</strong></div>
+ return `<div class="panel block stack tight"><small>Semester GPA · ${g.gradedCredits} graded credits</small><strong class="metric">${g.sgpa}</strong></div>
  <div class="panel block stack tight"><small>Cumulative GPA</small><strong class="metric">${g.cgpa}</strong></div>
  <div class="panel block stack tight"><small>Overall attendance · ${g.attended}/${g.total}</small><strong class="metric">${g.attendance}</strong><p>${advice(g.attended,g.total)}</p></div>`;
 }
 function grades(){
- const u=me(),numeric='type="number" step="1" min="0" max="10000" required';
- return `<div class="stack"><div class="grade-stats" id="grade-stats">${gradeSummary()}</div>
- <div class="panel block stack">${heading('Previous semesters')}<div class="row wrap">${field('Credits earned','priorCredits',u.priorCredits,numeric)}
- ${field('Previous CGPA','priorGpa',u.priorGpa,'type="number" step="0.01" min="0" max="10" required')}</div>
- <small>Use zero credits for your first semester. Grade points use a 0–10 scale.</small></div>
+ const u=me(),base=Academics.baseline(u);
+ return `<div class="stack">${Academics.card()}<div class="grade-stats" id="grade-stats">${gradeSummary()}</div>
+ <div class="panel block stack">${heading(Academics.term()?'Additional previous credits':'Previous semesters')}<div class="row wrap">${field('Credits earned','priorCredits',base.priorCredits,'type="number" step="0.5" min="0" max="10000" required')}
+ ${field('Previous CGPA','priorGpa',base.priorGpa,'type="number" step="0.01" min="0" max="10" required')}</div>
+ ${Academics.baselineNote()}</div>
  ${heading('Current subjects',addBtn('newCourse','Add subject'))}
- ${u.courses.map(c=>`<div class="panel block course" data-course="${c.id}">${field('Subject','name',c.name,'maxlength="60" required')}
- ${field('Credits','credits',c.credits,'type="number" min="0" step="0.5" max="100" required')}
- ${field('Grade','grade',c.grade,'type="number" min="0" max="10" step=".01" required')}
- ${field('Attended','attended',c.attended,numeric)}${field('Held','total',c.total,numeric)}
- ${ib('removeCourse',c.id,'trash','Remove subject')}
- <p class="advice">${percent(c.attended,c.total)} · ${advice(c.attended,c.total)}</p></div>`).join('')||blank('No subjects yet','Add a subject to start tracking.')}</div>`;
+ ${Academics.courseFields('type="number" step="1" min="0" max="10000" required')}</div>`;
 }
-function recalc(el){
- const box=el.closest('.course'),u=me();
- if(!box){
-  if(!el.validity.valid)return;
-  u[el.name]=+el.value;
- }else{
-  const c=find(u.courses,box.dataset.course),inputs=$$('input',box),msg=$('.advice',box);
-  const values=Object.fromEntries(inputs.map(i=>[i.name,i.type==='number'?+i.value:i.value.trim()]));
-  const bad=inputs.some(i=>!i.validity.valid)||!values.name||values.attended>values.total;
-  msg.classList.toggle('error',bad);
-  if(bad){msg.textContent='Use valid numbers and a subject name. Attended cannot exceed held. The last valid values are saved.';return}
-  Object.assign(c,values);msg.textContent=percent(c.attended,c.total)+' · '+advice(c.attended,c.total);
- }
- save();$('#grade-stats').innerHTML=gradeSummary();
-}
+const recalc=el=>Academics.update(el);
 function lost(){
  return `<div class="stack"><div class="between wrap">${searchBox('itemQuery','Search items and locations…')}${addBtn('newItem','Report Item')}</div>
  ${tabs('item',['All','Lost','Found'],ui.item)}<div class="cards" id="results">${itemResults()}</div></div>`;
@@ -520,11 +496,11 @@ function mess(){
 
 // Overview, command palette and modal templates.
 function dashboard(){
- const u=me(),g=gradesFor(u),pending=u.labs.filter(l=>!l.done).length;
+ const u=me(),g=gradesFor(u),pending=Academics.labs().filter(l=>!l.done).length;
  const hour=new Date().getHours(),hello=hour<12?'morning':hour<17?'afternoon':'evening';
  const stats=[['friends','Friends',u.friends.length,'blue'],['feed','Posts',ownPosts(u.id).length,'purple'],['labs','Pending labs',pending,'gold'],['calendar','Attendance',g.attendance,'green'],['cap','CGPA',g.cgpa,'rose']];
  const recent=data.posts.filter(Campus.allowed).filter(p=>isFriend(p.author)).slice(0,2);
- const next=u.events.filter(e=>e.date>=dateKey()).sort(byDate).slice(0,3);
+ const next=Academics.events().filter(e=>e.date>=dateKey()).sort(byDate).slice(0,3);
  const more=(key,title)=>btn('nav',key,'View all'+icon('arrow',15),'more',title);
  return `<section class="hero">
  <div class="hero-date">${icon('calendar',16)}${fmt(Date.now(),{weekday:'long',day:'numeric',month:'long',year:'numeric'})}</div>
@@ -533,12 +509,13 @@ function dashboard(){
  ${socials(u)}${typeof Cloud==='undefined'?'':Cloud.badge()}<div class="place">${icon('lost',14)}JUET Guna</div>
  </section>
  <div class="stats">${stats.map(([key,name,value,color],i)=>btn('nav',i>2?'grades':key,`<span class="tile ${color}">${icon(key,21)}</span><span><b>${value}</b><small>${name}</small></span>`,'panel stat',name+' · '+value)).join('')}</div>
- <div class="home-grid">
+ ${Academics.card(true)}
+ <div class="home-grid sub-section">
  <section class="stack">${heading(icon('feed',20)+'Friends’ posts',more('feed','View campus feed'))}
  ${recent.map(p=>postCard(p,'home')).join('')||blank('No recent posts from friends','Visit the directory to add friends.')}</section>
  <div class="stack home-right">
  <section class="panel block stack agenda">${heading(icon('calendar',19)+'Up next',more('calendar','View study calendar'))}
- ${next.map(e=>btn('eventJump',e.date,`<span class="event-date ${kindColor(e.kind)}">${fmt(asDate(e.date),{month:'short'})}<b>${asDate(e.date).getDate()}</b></span><span class="grow"><strong>${esc(e.title)}</strong><small>${e.kind} · ${e.time}</small></span>`+icon('next',15),'event-link')).join('')||btn('open','newEvent','Add an event','secondary')}</section>
+ ${next.map(e=>btn('eventJump',e.date,`<span class="event-date ${kindColor(e.kind)}">${fmt(asDate(e.date),{month:'short'})}<b>${asDate(e.date).getDate()}</b></span><span class="grow"><strong>${esc(Academics.eventTitle(e))}</strong><small>${e.kind} · ${e.time}</small></span>`+icon('next',15),'event-link')).join('')||btn('open','newEvent','Add an event','secondary')}</section>
  <section class="panel block stack trending">${heading(icon('trend',20)+'Trending',more('discuss','View discussions'))}
  ${!data.threads.length?btn('open','newThread','Start a discussion','secondary'):[...data.threads].sort(compareThreads.Hot).slice(0,3).map(t=>btn('thread',t.id,`<span class="grow"><small>r/${t.channel}</small><strong>${esc(t.title)}</strong></span><span class="row">${icon('upvote',15)}${score(t)}</span>`,'trend-row')).join('')}</section>
  </div></div>
@@ -548,6 +525,7 @@ const views={dashboard,feed,friends:directory,discuss:forum,vault,labs,calendar,
 function suggestions(q=''){
  const items=[
  ...Object.entries(pages).map(([id,t])=>[id,t,'Page',id,'']),
+ ...Academics.rows().map(c=>['vault',Curriculum.label(c.code,c.name),'Subject','course/'+c.slot,(Curriculum.aliases[c.code]||[]).join(' ')]),
  ...data.people.map(p=>['profile',p.name,'Student','friends/'+p.id,Campus.locked(p)?'':[p.roll,p.branch,p.skills.join(' ')].join(' ')]),
  ...data.notes.map(n=>['vault',n.title,'Resource','vault/'+n.id,[n.subject,n.type,n.text].join(' ')]),
  ...data.posts.filter(Campus.allowed).map(p=>['feed',p.body.slice(0,90)||'Photo by '+who(p.author).name,'Post','feed/'+p.id,p.body+' '+who(p.author).name]),
@@ -560,9 +538,10 @@ function modalView({kind,id}){
  const u=me();
  switch(kind){
  case 'privacy':return ['Device access',Studio.privacy()];
- case 'palette':return ['Search StudyHub',`<div class="stack"><label class="searchbox">${icon('search')}<input autofocus type="search" id="cmd" placeholder="Pages, people, notes, posts or discussions…" aria-label="Search everything"></label><div id="suggestions">${suggestions()}</div><small>↑ ↓ to navigate · Enter to open · Esc to close</small></div>`,'palette'];
+ case 'palette':return ['Search StudyHub',`<div class="stack"><label class="searchbox">${icon('search')}<input autofocus type="search" id="cmd" placeholder="Pages, subjects, people, notes, posts or discussions…" aria-label="Search everything"></label><div id="suggestions">${suggestions()}</div><small>↑ ↓ to navigate · Enter to open · Esc to close</small></div>`,'palette'];
  case 'cloud':return Cloud.dialog(id);
  case 'campus':return Campus.dialog(id);
+ case 'semester':return Academics.dialog();
  case 'accountMenu':return ['Your account',`<div class="stack">${author(u)}${socials(u)}${btn('nav','profile','Profile &amp; Socials','secondary')}${btn('open','edit','Edit Profile &amp; Links','secondary')}${typeof Cloud==='undefined'?'':btn('cloud','home',live()?'Account & sync':'Sign in or create account','primary')}${live()?'':btn('open','accounts','Switch account / Sign up','secondary')}</div>`];
  case 'accounts':return ['Switch account / Sign up',`<div class="stack"><p class="muted">Local demo only. A simulated code appears here. No email is sent.</p>
  ${data.people.filter(p=>p.email).map(p=>btn('switch',p.id,`${esc(p.name)}${mine(p.id)?' · Current':''}<small>${esc(p.email)}</small>`,'secondary wrap')).join('')}
@@ -580,10 +559,10 @@ function modalView({kind,id}){
  const n=find(data.notes,id);return ['Study resource',`<div class="stack"><div class="row">${tag(n.subject)}${tag(n.type,'slate')}</div><h2>${esc(n.title)}</h2><div class="copy">${rich(n.text)}</div>
  <div class="row wrap">${n.url?external(n.url,icon('external',16)+'Open source','Open source','primary'):''}${btn('download',n.id,icon('download')+'Download text','secondary')}</div></div>`]}
  case 'newNote':return ['Upload/Add Resource',form('newNote',field('Title','title','','required maxlength="120"')+`<div class="two form-grid">${select('Subject','subject',Campus.subjectsForForm(),ui.subject)}${select('Type','type',types,ui.type)}</div>`+field('Source link (optional)','url','','placeholder="https://…" maxlength="1500"')+area('Description or study text','text','','rows="5" maxlength="60000"')+'<label>Import a text file (.txt or .md)<input type="file" id="textFile" accept=".txt,.md,text/plain,text/markdown"></label><small>Include a source link or text. Download saves the text and source URL.</small>','Add resource')];
- case 'newLab':return ['Add Lab',form('newLab',field('Title','title','','required maxlength="125"')+select('Subject','subject',Campus.subjectsForForm())+select('Language','lang',['C++','C','Python','Java','SQL','JavaScript','Other'])+field('Due date (optional)','due','','type="date"')+area('Source code','code','','required rows="8" maxlength="40000" spellcheck="false"'),'Save lab')];
+ case 'newLab':return ['Add Lab',form('newLab',field('Title','title','','required maxlength="125"')+select('Subject','subject',Campus.subjectsForForm(true))+select('Language','lang',['C++','C','Python','Java','SQL','JavaScript','Other'])+field('Due date (optional)','due','','type="date"')+area('Source code','code','','required rows="8" maxlength="40000" spellcheck="false"'),'Save lab')];
  case 'code':{const l=find(u.labs,id);return ['Code preview',`<div class="stack"><h3>${esc(l.title)}</h3><div>${tag(l.lang)}</div><pre><code>${highlight(l.code)}</code></pre></div>`,'wide']}
  case 'newCard':return ['Add Custom Flashcard',form('newCard',select('Subject','subject',Campus.subjectsForForm())+area('Question','q','','required maxlength="160"')+area('Answer','a','','required maxlength="340" rows="4"'),'Add card')];
- case 'newEvent':return ['Add Event',form('newEvent',field('Event name','title','','required maxlength="100"')+select('Type','kind',kinds)+field('Date','date',ui.date,'required type="date" min="1900-01-01" max="2200-12-31"')+field('Time','time','10:00','type="time" required'),'Save event')];
+ case 'newEvent':return ['Add Event',form('newEvent',field('Event name','title','','required maxlength="100"')+select('Type','kind',kinds)+Academics.eventSubject()+field('Date','date',ui.date,'required type="date" min="1900-01-01" max="2200-12-31"')+field('Time','time','10:00','type="time" required'),'Save event')];
  case 'newCourse':return ['Add subject',form('newCourse',field('Subject','name','','required maxlength="60" list="term-subjects"')+'<datalist id="term-subjects">'+opts(Campus.subjectsForForm())+'</datalist>'+`<div class="two form-grid">${field('Credits','credits',3,'type="number" step="0.5" required min="0" max="100"')}${field('Grade points','grade',8,'type="number" step="0.01" required min="0" max="10"')}${field('Classes attended','attended',0,'type="number" required min="0" max="10000"')}${field('Classes held','total',0,'type="number" required min="0" max="10000"')}</div>`,'Add subject')];
  case 'newItem':return ['Report Item',form('newItem',(live()?'<small>All verified accounts can see this report, including the contact details. Only share information you want others to see.</small>':'')+select('Status','type',['Lost','Found'],ui.item)+field('Item','title','','required maxlength="100"')+field('Location','where','','required maxlength="100"')+area('Description','info','','maxlength="500"')+field('Contact information','contact','','required maxlength="150"')+imageField(),'Report item')];
  }
@@ -609,6 +588,7 @@ function handle(action,id,el){
  switch(action){
  case 'cloud':return Cloud.action(id);
  case 'campus':return Campus.action(id,el);
+ case 'study':return Academics.action(id,el);
  case 'media':return Studio.action(id,el);
  case 'light':return Campus.chooseTheme(({System:'Dark',Dark:'Light',Light:'System'})[Campus.mode()]);
  case 'drawer':return drawer(!document.body.classList.contains('drawer'));
@@ -616,10 +596,17 @@ function handle(action,id,el){
  case 'open':return openModal(id);
  case 'close':return closeModal();
  case 'peer':if(mine(id))return nav('profile');if(overlay?.kind==='peer'&&overlay.id===id)return closeModal();return openModal('peer',id);
- case 'jump':return nav(...id.split('/'));
+ case 'jump':{
+  const [page,key]=id.split('/');
+  if(page!=='course')return nav(page,key);
+  const subject=Academics.rows().find(row=>row.slot===key);
+  if(!subject)return toast('Choose your semester to view this subject.');
+  Object.assign(ui,{noteScope:'My semester',noteQuery:'',type:'All',subject:subject.name,starred:false});
+  return nav('vault');
+ }
  case 'accent':u.accent=(u.accent+1)%4;return commit(['Ocean blue','Lavender','Mint','Sunset'][u.accent]+' accent');
  case 'choose':{
- const [key,value]=id.split(':');ui[key]=key==='day'?days.indexOf(value):value;return draw()}
+ const [key,value]=id.split(':');if(key==='noteScope')ui.subject='All';ui[key]=key==='day'?days.indexOf(value):value;return draw()}
 
  case 'savePost':case 'saveNote':flip(u.saved,id);return commit(u.saved.includes(id)?'Bookmarked':'Bookmark removed');
  case 'heart':flip(post(id).hearts,u.id);return commit();
@@ -659,7 +646,7 @@ function handle(action,id,el){
  case 'month':{const d=asDate(ui.date);d.setDate(1);d.setMonth(d.getMonth()+Number(id));ui.date=dateKey(d);return draw()}
  case 'eventJump':ui.date=id;return nav('calendar');
  case 'deleteEvent':u.events=u.events.filter(e=>e.id!==id);return commit('Event deleted');
- case 'removeCourse':u.courses=u.courses.filter(c=>c.id!==id);return commit('Subject removed');
+ case 'removeCourse':return Academics.remove(id);
  case 'resolve':{const o=find(data.items,id);if(!o||(live()&&!mine(o.author)))return;o.resolved=!o.resolved;return commit(o.resolved?'Item resolved':'Report reopened')}
  case 'poll':u.poll=u.poll===+id?-1:+id;return commit(u.poll===-1?'Vote withdrawn':'Vote saved');
  case 'switch':return switchTo(id);
@@ -674,6 +661,7 @@ function submit(formEl){
  const f=Object.fromEntries([...new FormData(formEl)].filter(([,v])=>typeof v==='string').map(([k,v])=>[k,v.trim()]));
  if($$('[required]',formEl).some(i=>!i.value.trim()))return toast('Fill in all required fields.');
  if(kind==='campus')return Campus.submit(formEl,f);
+ if(kind==='semester')return Academics.submit(f);
  const image=f.upload||normalise(f.imageUrl||'');
  if(f.imageUrl&&!f.upload){
   const box=$('.photo-field',formEl),img=$('.preview img',box);
@@ -696,7 +684,7 @@ function submit(formEl){
  return switchTo(p.id)}
  case 'edit':{
  const links=Object.fromEntries(Object.keys(services).map(k=>[k,normalise(f[k])]));
- Object.assign(u,{name:f.name,branch:f.branch,year:+f.year,bio:f.bio,roll:f.roll,skills:f.skills.split(',').map(x=>x.trim()).filter(Boolean),links,photo:f.remove?'':f.upload||u.photo});
+ Object.assign(u,{name:f.name,branch:f.branch||u.branch,year:+f.year||u.year,bio:f.bio,roll:f.roll,skills:f.skills.split(',').map(x=>x.trim()).filter(Boolean),links,photo:f.remove?'':f.upload||u.photo});
  msg='Profile updated';break}
  case 'post':
  if(!image&&!f.audio&&!f.body)return toast('Add text, a photo or a voice note to post.');
@@ -711,14 +699,14 @@ function submit(formEl){
  overlay.reply=null;keep=true;msg='Reply added';break;
  case 'newNote':
  if(!f.url&&!f.text)return toast('Add a source link or study text.');
- data.notes.unshift({id,author,time,title:f.title,type:f.type,subject:f.subject,text:f.text,url:normalise(f.url),ups:[],base:0});
+ data.notes.unshift({id,author,time,term:Academics.term(),title:f.title,type:f.type,subject:f.subject,text:f.text,url:normalise(f.url),ups:[],base:0});
  Object.assign(ui,{type:'All',subject:'All',noteQuery:'',starred:false});msg='Resource added';break;
- case 'newLab':u.labs.unshift({...f,id,done:false});ui.lab='All';msg='Lab added';break;
- case 'newCard':u.cards.push({id,...f});ui.deck=[];ui.card=data.cards.length+u.cards.length-1;msg='Flashcard added';break;
- case 'newEvent':u.events.push({id,...f});ui.date=f.date;msg='Event added';break;
+ case 'newLab':u.labs.unshift({...f,id,term:Academics.term(),done:false});ui.lab='All';msg='Lab added';break;
+ case 'newCard':u.cards.push({id,...f,term:Academics.term()});ui.deck=[];ui.card=Academics.cards().length-1;msg='Flashcard added';break;
+ case 'newEvent':u.events.push({id,...f,term:Academics.term()});ui.date=f.date;msg='Event added';break;
  case 'newCourse':{
  if(+f.attended>+f.total)return toast('Attended classes cannot exceed held classes.');
- u.courses.push({id,name:f.name,credits:+f.credits,grade:+f.grade,attended:+f.attended,total:+f.total});msg='Subject added';break}
+ u.courses.push({id,term:Academics.term(),name:f.name,credits:+f.credits,grade:+f.grade,attended:+f.attended,total:+f.total});msg='Subject added';break}
  case 'newItem':
  data.items.unshift({id,author,time,title:f.title,type:f.type,where:f.where,info:f.info,contact:f.contact,image,audio:f.audio||'',resolved:false});
  ui.item='All';ui.itemQuery='';msg='Item reported';break;
@@ -758,7 +746,7 @@ document.addEventListener('input',e=>{
 });
 document.addEventListener('change',async e=>{
  const el=e.target;
- if(Campus.change(el))return;
+ if(Academics.change(el)||Campus.change(el))return;
  if(el.closest('.filters')){ui[el.name]=el.value;$('#results').innerHTML=noteResults();rememberView()}
  if(el.dataset.search)rememberView();
  if(el.matches('[data-photo]'))return el.form?.dataset.form==='edit'?Photo.pick(el):loadPhoto(el);

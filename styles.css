@@ -581,3 +581,48 @@ body.light[data-accent="3"]{--accent:#aa461a;--wash:#da6d2418}
  .post-head>.row{max-width:95px;gap:3px}
  .directory-food summary{font-size:15px}
 }
+
+/* Enrolment and catalogue. All panels use the active theme and campus accent. */
+.term-banner{background:linear-gradient(115deg,var(--wash),transparent 60%),var(--panel)}
+.term-banner .eyebrow{color:var(--accent);margin-bottom:6px}
+.term-banner .between>div{min-width:0}
+.term-banner h2 span{display:inline-block;font-weight:450;color:var(--muted);font-size:13px;letter-spacing:0;margin-left:8px}
+.term-banner small{margin-top:5px}
+.term-details{margin-top:14px;border-top:1px solid var(--line);padding-top:12px}
+.term-details summary{cursor:pointer;color:var(--accent);font-size:13px;font-weight:600}
+.term-details .syllabus{margin-top:12px}
+.term-picker,.term-edit-fields{display:grid;grid-template-columns:1.6fr 1fr 1.15fr;gap:10px;min-width:0}
+.term-picker label,.term-picker select,.term-picks label,.term-picks select,.term-edit label,.term-edit input,.term-edit select{min-width:0;max-width:100%;width:100%}
+.term-picks{border-radius:16px;background:var(--wash);padding:15px}
+.term-picks small{margin-bottom:5px}
+.syllabus{border:1px solid var(--line);border-radius:15px;overflow:hidden;min-width:0}
+.syllabus:empty{display:none}
+.syllabus-row{display:grid;grid-template-columns:minmax(62px,auto) 1fr auto;align-items:center;column-gap:12px;padding:12px}
+.syllabus-row+.syllabus-row{border-top:1px solid var(--line)}
+.syllabus-row .grow,.course-code{min-width:0;overflow-wrap:anywhere}
+.syllabus-row .tag{font-variant-numeric:tabular-nums}
+.course-code{font:600 12px/1.4 ui-monospace,Consolas,monospace;color:var(--accent);max-width:86px}
+.profile-term{padding:4px 0;align-self:center}
+.profile-term b{display:block;margin-block:5px}
+.term-edit{min-width:0;margin:0;border:1px solid var(--line);padding:14px;border-radius:15px}
+.term-edit .between{align-items:end}
+.term-edit .between label{flex:1}
+.term-edit-fields{grid-template-columns:1fr .9fr 1.25fr}
+.course .registered{align-self:center;min-width:0}
+.course .registered small{color:var(--accent);margin-bottom:5px}
+.course input[readonly],.course input:disabled{background:var(--wash);color:var(--muted)}
+@media(max-width:1130px){.course .registered{grid-column:1/-1}}
+@media(max-width:620px){
+ .term-picker{grid-template-columns:1fr 1fr}
+ .term-picker label:first-child{grid-column:1/-1}
+ .term-banner .between{gap:13px}
+ .term-banner .secondary{flex-grow:1;justify-content:center}
+ .term-banner h2 span{display:block;margin:5px 0 0}
+ .term-edit-fields{grid-template-columns:1.1fr 1fr}
+ .term-edit-fields label:last-child{grid-column:1/-1}
+ .syllabus-row{grid-template-columns:1fr auto;grid-template-rows:auto auto;gap:3px 8px;font-size:13px}
+ .syllabus-row .tag{grid-area:1/2/3/3}
+ .syllabus-row .grow{grid-column:1}
+ .syllabus-row small{margin:0}
+ .course .registered{margin-right:44px;grid-row:1}
+}

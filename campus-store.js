@@ -59,6 +59,20 @@ const CampusStore=(()=>{
    await batch.commit();
   }
  }
+ // Replace only untouched starter lists. A transaction rechecks them during concurrent edits.
+ // The owner role is read from the console-managed document and enforced by Firestore rules.
+ async function importCSE(){
+  const terms=Array.from({length:8},(_,i)=>Curriculum.documentFor(i+1));
+  await F.runTransaction(db,async tx=>{
+   const changes=[];
+   for(const term of terms){
+    const key=Curriculum.path(term.branch,term.year,term.semester),ref=doc('subjects/'+key);
+    const snapshot=await tx.get(ref);
+    if(Campus.starter(key,snapshot.data()))changes.push([ref,term]);
+   }
+   for(const [ref,term] of changes)tx.set(ref,term,{merge:true});
+  });
+ }
  const wall=(id,key)=>doc('users/'+id+'/wall/'+key);
  function writeRecord(batch,id,kind,key,value){
   if(kind==='profile'){
@@ -80,7 +94,11 @@ const CampusStore=(()=>{
  async function prepare(user,legacy){
   const id=user.uid;
   const [record,details]=await Promise.all([get('users/'+id),get('accountDetails/'+id)]);
-  if(record?.isCreator===true&&!record.migrated)await seedCatalog();
+  if(record?.isCreator===true){
+   if(!record.migrated)await seedCatalog();
+   // A catalogue outage should never make a saved account look signed out.
+   try{await importCSE()}catch{toast('Showing the local CSE curriculum. Reopen StudyHub online to retry the catalogue update.')}
+  }
   if(!details)return false;
   if(!record?.migrated){
    // Read only this student's previous records. An interrupted migration can be replayed.

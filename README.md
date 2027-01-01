@@ -9,12 +9,31 @@ An independent dashboard for students at Jaypee University of Engineering & Tech
 1. Open the site and choose **Sign in → Create account**. On a phone you can also use the dashboard’s **Local demo** button.
 2. Enter a display name, a 10-digit Indian mobile number, email and password of at least eight characters.
 3. Open the verification link in your inbox, then choose **I’ve verified my email** in the original tab. You can also return to the site and sign in again.
-4. Open **Profile & Socials → Edit Profile & Links**. Enter your branch, year and any profile links you want to share.
+4. Select your branch, year and semester. Pick any known electives and press **Save semester**. Open **Profile & Socials** to edit your bio, photo or social links.
 5. Use **Account & sync → Sign out** on shared devices. **Forgot password?** sends a Firebase reset link.
 
 Existing accounts keep their email login. The first time you open the upgraded version, complete your profile with your mobile number. The app validates its format and reserves one number per active account. There is no SMS verification. If you switch browsers while confirming your email, you may need to enter the number again.
 
 **Live** indicates a connected account. Keep the tab open while it says **Saving…** or **Reconnecting**.
+
+## Personal semester
+
+After profile completion, students choose one of the two semesters for their year. StudyHub remembers the selection for that account. Use **Change semester** on the dashboard, profile or academic pages. **Open earlier records** preserves access to work entered before semester setup. Personal calendar events remain visible across semesters.
+
+The CSE curriculum follows the eight semester tables in the supplied JUET document `CourseCurriculumBT_CSE.pdf` (pages 1–4). The elective lists are on pages 4–5. The source PDF is not included in the repository.
+
+| Year | Semester | Credits | Semester | Credits |
+| --- | --- | --- | --- | --- |
+| 1 | 1 | 19.5 | 2 | 22.5 |
+| 2 | 3 | 20 | 4 | 21 |
+| 3 | 5 | 26 | 6 | 18 |
+| 4 | 7 | 16 | 8 | 17 |
+
+The programme totals 160 credits across 66 entries, including the non-credit rows. Open electives have free-text titles because the PDF has no named open-elective list. Check with your department to confirm which electives are running. CS319 retains the title “Login in Computer Science” as printed.
+
+When the course descriptions differ, the table code is primary. The command palette recognises MA105 for MA104, EC203 for EC201, ME203 for ME202 and CI204 for CS204. Use Ctrl+K or Cmd+K to find an active course and open its resources. **All semesters** is available in the vault for browsing other terms. Assignments, flashcards, academic events, attendance and grades are separate per term. No exam dates are assumed.
+
+A creator's first online visit imports the eight CSE documents into Firestore. Each transaction upgrades only missing or unchanged sample documents, preserving previously edited records. **Creator panel → Add/Edit Subject** manages the catalogue independently of personal semester settings. Semester selections, elective choices and grades sync through the student's private Realtime Database record. Shared resources carry a semester tag. Older notes can still match by course name or alias.
 
 ## Staying signed in
 
@@ -47,7 +66,7 @@ The local demo uses `studyhub.juet.v1` and `studyhub.juet.v1.views` in localStor
 | Annapurna Mess Menu & Live Poll | View four meals per day, vote for a dessert and call nearby food outlets. Call to confirm hours and delivery. |
 | Profile & Socials | Edit your digital ID, crop a photo and set social links. Select System, Dark or Light for this device, change privacy and manage permissions. |
 
-The verified Creator panel appears in **Profile & Socials**. Choose a branch, year and semester before opening **Add/Edit Subject**. Update the selected weekday under **Annapurna → Edit menu** and manage phone entries in **Nearby Food & Restaurant Numbers**. The initial menus and subjects are editable examples. The two initial restaurant numbers come from public business listings.
+The verified Creator panel appears in **Profile & Socials**. Choose a branch, year and semester before opening **Add/Edit Subject**. Update the selected weekday under **Annapurna → Edit menu** and manage phone entries in **Nearby Food & Restaurant Numbers**. The initial meals and branches other than CSE are editable examples. The two initial restaurant numbers come from public business listings.
 
 ## Camera, voice and permissions
 
@@ -75,7 +94,7 @@ Firestore rules enforce ownership and the transition from pending to accepted. A
 
 To delete an account, go to **Account & sync → Delete account**, enter your password and confirm. The app deletes your records, releases the phone reservation together with the profile and deletes the Firebase sign-in. Keep the connection open throughout. Auth, Firestore and Realtime Database are separate services. A network interruption may require a retry. Other members’ comments on deleted posts may remain in their own records.
 
-The service worker caches the 18 application resources for offline use. Firebase data and credentials are excluded from the cache. Sign-in and remote sync require an internet connection. Users editing the same private workspace on two devices should let each save finish before editing from the other device. The latest write to a private workspace replaces its previous version.
+The service worker caches the 20 application resources for offline use. Firebase data and credentials are excluded from the cache. Sign-in and remote sync require an internet connection. Users editing the same private workspace on two devices should let each save finish before editing from the other device. The latest write to a private workspace replaces its previous version.
 
 ### Free-plan limits
 
@@ -85,7 +104,7 @@ Photos and voice recordings are embedded in the corresponding database entries. 
 
 ## Calculator conventions
 
-The semester average is the sum of each course's credits times its grade points, divided by the total current credits. The cumulative average includes prior credits weighted by the prior CGPA. Use grade points between 0 and 10. A zero-credit course contributes only to attendance.
+SGPA uses the credit-weighted mean of grades entered for this semester. An empty grade is ignored and an entered zero counts. Audit, qualifying and value-added rows do not affect GPA. CGPA includes graded credits from the current and earlier semesters of the selected branch. Use additional previous credits only for results you have not entered separately. Hiding a prescribed course removes it from calculations until restored.
 
 Attendance uses total classes attended divided by total classes held. Each course also has its own result. With A attended out of T held, the minimum consecutive classes needed below 75% is `3T − 4A`. At or above 75%, the number you can miss is `floor((4A − 3T) / 3)`. The decision uses exact counts before rounding the displayed percentage.
 
@@ -105,6 +124,7 @@ Attendance uses total classes attended divided by total classes held. Each cours
 | --- | --- |
 | `index.html`, `styles.css`, `icons.js` | Shell, responsive layout, themes and icon library |
 | `app.js`, `data.js`, `compat.js` | Views, controls, demo records and local migration |
+| `curriculum.js`, `academics.js` | CSE courses, electives, semester selection, private grade calculations and catalogue editor |
 | `media.js` | Camera, recorder, previews, permissions and notifications |
 | `cloud.js`, `campus-data.js` | Firebase sign-in, state validation and compatibility with the original workspace |
 | `campus-store.js`, `campus.js`, `photo.js` | Firestore access, campus controls, ride board and canvas cropper |

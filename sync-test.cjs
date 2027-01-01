@@ -111,7 +111,7 @@ function client(uid,verified=true,local=new Map(),offline=false){
   FormData:class extends Map{constructor(el){super(Object.entries(el.fields))}}
  });
  const run=s=>vm.runInContext(s,ctx);
- for(const name of ['data.js','icons.js','compat.js','media.js','campus-data.js','campus-store.js','campus.js','photo.js','cloud.js','app.js']){
+ for(const name of ['data.js','icons.js','compat.js','media.js','curriculum.js','campus-data.js','campus-store.js','campus.js','academics.js','photo.js','cloud.js','app.js']){
   const src=read(name).replace(/import\('https:[^']+firebase-firestore.js'\)/,'Promise.resolve(fireSDK)').replace("import(root+'firebase-'+k+'.js')","({app:appSDK,auth:authSDK,database:dbSDK})[k]");
   vm.runInContext(src,ctx,{filename:name});
  }
@@ -133,17 +133,39 @@ const flush=()=>new Promise(resolve=>setImmediate(resolve));
 (async()=>{
  const a=client('alice'),b=client('bob',false);
  const claim=async c=>{await c.enrol();await flush()};
+ // Start with the previous release's documents to exercise the in-place upgrade.
+ for(const [key,doc] of Object.entries(a.run('Campus.catalogDefaults(true).subjects')))documents.set('subjects/'+key,doc);
+ const preserved=JSON.stringify(documents.get('subjects/ECE_1_1'));
  await b.login();
  check(!b.run('live()')&&b.run("overlay.id==='verify'")&&!watchers.size,'Verification gate');
  await a.login();await flush();
  check(a.run("overlay?.id==='mobile'&&!live()"),'Mobile completion gate');
  check(documents.has('subjects/CSE_2_3')&&documents.has('messMenu/Mon')&&documents.has('foodContacts/bonpizza'),'Creator seeds missing catalog');
+ const credits=[19.5,22.5,20,21,26,18,16,17];
+ for(let i=0;i<8;i++){
+  const key='subjects/CSE_'+Math.ceil((i+1)/2)+'_'+(i+1);
+  const saved=documents.get(key);
+  check(saved.courses.reduce((s,c)=>s+c.credits,0)===credits[i],'Imported credits '+key);
+  check(saved.courses.every(x=>x.slot&&x.name)&&saved.names.length===saved.courses.length,'Metadata preserved '+key);
+ }
+ check(JSON.stringify(documents.get('subjects/ECE_1_1'))===preserved,'Other branches left alone');
  await claim(a);
+ check(a.run("overlay?.kind==='semester'"),'First authenticated visit prompts for the term');
+ const chooseTerm=async(c,semester,extra={})=>{
+  c.submit('semester',{branch:'CSE',year:String(Math.ceil(semester/2)),semester:String(semester),...extra});
+  await flush();
+ };
+ await chooseTerm(a,3);
+ a.submit('semester',{branch:'CSE',year:'1',semester:'3'});
+ check(a.run("me().term==='CSE_2_3'"),'A year cannot use another year’s semester');
+ check(a.run("me().term==='CSE_2_3'&&me().year===2&&!overlay&&Academics.gradeRows().length===11"),'Term setup and roster');
+ check(a.run("Campus.subjectsForForm(true)[0]==='Data Structures Lab'"),'Practical courses first');
  check(a.run('live()&&me().name==="alice"&&data.posts.length===0&&me().isCreator'),'No seeded records pushed and creator preserved');
  b.user.emailVerified=true;
  await b.run("Cloud.action('check')");await flush();
  await assert.rejects(b.run("CampusStore.checkNumber({uid:'bob'},'6000000000')"),/already linked to an active account/);
- await claim(b);
+ await claim(b);await chooseTerm(b,1);
+ check(b.run("!Campus.subjectsForForm().includes('Data Structures')&&Campus.subjectsForForm().includes('Engineering Mathematics')"),'Students have independent terms');
  check(!b.run('me().isCreator')&&!b.run("Campus.settings().includes('Creator panel')"),'Ordinary student has no editor');
  check(documents.get('phoneIndex/'+numberFor('bob')).uid==='bob','Mobile locked to correct UID');
  check(a.state().people.length===2&&b.state().people.length===2,'Directory sync');
@@ -152,7 +174,7 @@ const flush=()=>new Promise(resolve=>setImmediate(resolve));
  }
  a.run(`me().roll="PRIVATE";me().saved.push('book');me().courses.push({id:'course',name:'CS',credits:4,grade:8,attended:9,total:10});save()`);
  await flush();
- check(!/PRIVATE|@example|credits|book"/.test(JSON.stringify([...documents])),'Private data excluded');
+ check(!/PRIVATE|@example|credits|book"/.test(JSON.stringify([...documents].filter(([path])=>!path.startsWith('subjects/')))),'Private data excluded');
  check(b.run("who('alice').roll===''&&who('alice').courses.length===0"),'Private workspace is separate');
  a.submit('post',{tag:'Update',body:'Let’s study',audio:'data:audio/webm;codecs=opus;base64,QQ==',upload:'data:image/jpeg;base64,QQ=='});
  await flush();
@@ -198,6 +220,8 @@ const flush=()=>new Promise(resolve=>setImmediate(resolve));
  a.run('closeAll()');b.run('closeAll()');
  a.submit('newNote',{title:'Study guide',subject:'DSA',type:'Notes',text:'n'.repeat(55000),url:'github.com'});await flush();
  check(b.state().notes[0].text.length===55000,'Long note sync');
+ check(b.run("!Academics.noteList().length")&&a.run("Academics.noteList().length===1"),'Notes scoped by term');
+ check(b.run("ui.noteScope='All semesters';Academics.noteList().length===1"),'Other semesters remain accessible');
  b.run(`handle('noteUp',data.notes[0].id);handle('poll','1')`);await flush();
  check(a.run(`data.notes[0].ups.length===1&&who('bob').poll===1`),'Resource and poll vote');
  b.submit('newItem',{title:'Watch',where:'Ground',type:'Lost',contact:'Ask here',info:'Blue strap'});await flush();
@@ -207,6 +231,18 @@ const flush=()=>new Promise(resolve=>setImmediate(resolve));
  check(a.state().items[0].resolved,'Resolved status sync');
  a.run(`handle('deletePost','${post.id}')`);await flush();
  check(b.state().posts.length===0,'Owner deletion sync');
+ a.submit('newLab',{subject:'Data Structures Lab',title:'Trees',lang:'C++',code:'int main(){}'});await flush();
+ a.submit('newCard',{subject:'Data Structures',q:'Term question',a:'Answer'});await flush();
+ a.submit('newEvent',{subject:'Database Systems',title:'Term exam',date:'2027-02-22',time:'10:30',kind:'Exam'});await flush();
+ a.run("me().courses.push({id:'testgrade',term:me().term,name:'Local subject',credits:2,grade:9,attended:3,total:4});save()");await flush();
+ check(a.run("gradesFor(me()).sgpa==='9.00'&&gradesFor(me()).attendance==='75%'"),'Blank grades and unassigned marks excluded');
+ await chooseTerm(a,4,{pick_s4r1:'HS304 · Concepts of Digital Marketing'});
+ check(a.run("!Academics.labs().length&&!Academics.cards().some(c=>c.q==='Term question')&&!Academics.events().length"),'Personal coursework isolated per semester');
+ check(a.run("Academics.gradeRows()[0].code==='HS304'&&gradesFor(me()).cgpa==='9.00'&&gradesFor(me()).sgpa==='—'"),'Elective selection and GPA carry-over');
+ await chooseTerm(a,3);
+ check(a.run("Academics.labs().length===1&&Academics.cards().some(c=>c.q==='Term question')&&Academics.events().length===1"),'Returning restores coursework');
+ check(a.run("me().selections.CSE_2_4.s4r1.startsWith('HS304')"),'Remember elective choices per semester');
+ check(!JSON.stringify([...documents].filter(([p])=>p.startsWith('users/'))).includes('Term exam'),'Academic records stay out of student profiles');
  for(const c of [a,b]){
   for(const page of c.run('Object.keys(views)')){
    const html=c.run(`current='${page}';draw();main.innerHTML`);check(!/undefined|NaN/.test(html),'Render synced '+page);
@@ -217,6 +253,7 @@ const flush=()=>new Promise(resolve=>setImmediate(resolve));
  check(watchers.size===0&&fireWatch.size===0,'Sign out removes all listeners');
  await a.login();await flush();
  check(a.run(`me().courses[0].grade===8&&me().roll==='PRIVATE'`),'Private progress restores after a new login');
+ check(documents.get('subjects/CSE_1_1').names[0]==='New subject','A later sign-in preserves creator edits');
  const key='studyhub.session.v1',disk=a.local,hint=JSON.parse(disk.get(key));
  check(hint.signedIn&&hint.active===hint.profile.id&&hint.profile.name==='alice','Local active account and profile');
  check(!/password|token|PRIVATE|courses|@example/i.test(disk.get(key)),'Minimal independent session hint');
@@ -227,6 +264,7 @@ const flush=()=>new Promise(resolve=>setImmediate(resolve));
  await flush();
  check(reloaded.requested()===1,'Storage protection requested automatically once');
  check(reloaded.run(`live()&&me().id==='alice'&&current==='dashboard'&&!overlay&&!$('#shell').hidden`),'Cold launch restores the verified dashboard');
+ check(reloaded.run("me().term==='CSE_2_3'&&Academics.labs().length===1&&gradesFor(me()).sgpa==='9.00'"),'Reopen restores the semester and marks without another prompt');
  check(!reloaded.credentials(),'No second password sign-in');
  check(reloaded.run(`me().courses[0].grade===8&&me().roll==='PRIVATE'`),'Private data reloaded from backend');
  reloaded.close();

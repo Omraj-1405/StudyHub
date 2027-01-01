@@ -52,12 +52,12 @@ const Campus=(()=>{
  const meals=['Breakfast','Lunch','Snacks','Dinner'];
  const split=s=>[...new Set(s.split(/[,\n]/).map(x=>x.trim()).filter(Boolean))];
  const cohortKey=(branch,year,semester)=>branch+'_'+year+'_'+semester;
- function catalogDefaults(){
+ function catalogDefaults(legacy=false){
   const subjects={},messMenu={};
   for(const [branch,terms] of Object.entries(branches)){
    ['Mathematics, Physics, Electrical Science, Programming','Mathematics, Python, Engineering Drawing, EVS',...terms].forEach((s,i)=>{
     const semester=i+1,year=Math.ceil(semester/2);
-    subjects[cohortKey(branch,year,semester)]={branch,year,semester,names:split(s)};
+    subjects[cohortKey(branch,year,semester)]=branch==='CSE'&&!legacy?Curriculum.documentFor(semester):{branch,year,semester,names:split(s)};
    });
   }
   days.forEach((day,i)=>messMenu[day]=Object.fromEntries(meals.map((meal,j)=>[meal,split(menu[i][j])])));
@@ -72,30 +72,46 @@ const Campus=(()=>{
   return current??Object.entries(fallback[k]||{}).map(([key,v])=>({...v,key}));
  }
  const record=(k,id)=>records(k).find(r=>r.key===id)||fallback[k]?.[id];
- function scope(){
-  const branchesByName=Object.keys(branches).sort((a,b)=>b.length-a.length);
-  const branch=ui.studyBranch||branchesByName.find(k=>me().branch.toUpperCase().endsWith(k))||'CSE';
-  const year=+ui.studyYear||Math.min(4,me().year);
-  const semester=+ui.studySemester||year*2-1,key=cohortKey(branch,year,semester);
-  const names=record('subjects',key)?.names||[];
-  return {branch,year,semester,key,names};
+ const previousCSE=catalogDefaults(true).subjects;
+ const starter=(key,record)=>!record||(!record.version&&!record.courses&&JSON.stringify(record.names)===JSON.stringify(previousCSE[key]?.names));
+ const validKey=key=>typeof key==='string'&&Object.hasOwn(fallback.subjects,key);
+ function plan(key){
+  if(!validKey(key))return null;
+  const local=fallback.subjects[key],remote=record('subjects',key);
+  if(!remote||!Array.isArray(remote.names)||(local.branch==='CSE'&&starter(key,remote)))return local;
+  return {...remote,branch:local.branch,year:local.year,semester:local.semester};
  }
- function subjectsForForm(){
-  const {names}=scope();
-  return [...new Set([...names,...(live()?[]:subjects),'Other'])];
+ function suggested(){
+  const active=plan(me().term);if(active)return active;
+  const branch=Object.keys(branches).sort((a,b)=>b.length-a.length).find(k=>me().branch.toUpperCase().endsWith(k))||'CSE';
+  const year=Math.min(4,Math.max(1,+me().year||1));
+  return plan(cohortKey(branch,year,year*2-1));
+ }
+ // The creator's browsing controls never change their student enrolment.
+ function scope(){
+  const active=suggested();
+  const branch=ui.adminBranch||active.branch;
+  const year=+ui.adminYear||active.year;
+  const semester=+ui.adminSemester||(year===active.year?active.semester:year*2-1);
+  const key=cohortKey(branch,year,semester);
+  return {...plan(key),key};
+ }
+ function subjectsForForm(lab=false){
+  if(validKey(me().term))return Academics.subjects(lab);
+  return [...new Set([...suggested().names,...subjects,'Other'])];
  }
  function catalog(){
   const s=scope();
   return `<div class="stack tight">
-   <div class="cohort">${select('Branch','studyBranch',Object.keys(branches),s.branch)}
-   ${select('Year','studyYear',[1,2,3,4],s.year)}
-   ${select('Semester','studySemester',[s.year*2-1,s.year*2],s.semester)}</div>
+   <div class="cohort">${select('Branch','adminBranch',Object.keys(branches),s.branch)}
+   ${select('Year','adminYear',[1,2,3,4],s.year)}
+   ${select('Semester','adminSemester',[s.year*2-1,s.year*2],s.semester)}</div>
    <div class="row wrap">${s.names.map(n=>tag(n,'slate')).join('')}</div></div>`;
  }
  function change(el){
   if(!el.closest('.cohort'))return false;
   ui[el.name]=el.value;
-  if(el.name==='studyYear')ui.studySemester='';
+  if(el.name==='adminYear')ui.adminSemester=+el.value*2-1;
   ui.subject='All';rememberView();draw();return true;
  }
  function menuPanel(){
@@ -179,10 +195,7 @@ const Campus=(()=>{
    '<small>All campus members can see this listing. Keep your contact details private.</small>','Post ride');
   if(!creator())return ['Creator panel',blank('Creator access required')];
   if(kind==='subjects'){
-   const s=scope();
-   return make('Add/Edit Subject',`<p>${esc(s.branch)} · Year ${s.year} · Semester ${s.semester}</p>`+
-    area('Subject names, one per line','names',s.names.join('\n'),'required rows="8" maxlength="2400"')+
-    '<small>Add a line for each new subject. Existing notes and labs keep their original names.</small>','Save subjects','subjects:'+s.key);
+   return Academics.editor(scope());
   }
   if(kind==='menu'){
    const d=record('messMenu',key);
@@ -266,9 +279,9 @@ const Campus=(()=>{
   }else{
    if(!creator())return toast('Creator access required.');
    if(kind==='subjects'){
-    const {branch,year,semester}=scope(),names=split(f.names);
-    if(!names.length||names.some(n=>n.length>80))return toast('Enter subject names of up to 80 characters each.');
-    type='subjects';body={branch,year,semester,names};message='Subjects updated';
+    body=Academics.readEditor(el,key);
+    if(!body)return;
+    type='subjects';message='Subjects updated';
    }else if(kind==='menu'){
     type='messMenu';body=Object.fromEntries(meals.map(k=>[k,split(f[k])]));
     if(meals.some(k=>!body[k].length))return toast('Add dishes for each meal.');
@@ -285,5 +298,5 @@ const Campus=(()=>{
    toast(message);
   }catch{failure()}finally{waiting=false;if(submitter)submitter.disabled=false}
  }
- return {mode,applyTheme,chooseTheme,settings,badge,locked,allowed,friendButton,lockCard,directoryMatch,menuPanel,food,catalog,catalogDefaults,change,subjectsForForm,rides,action,dialog,submit};
+ return {validKey,plan,starter,suggested,branchList:Object.keys(branches),mode,applyTheme,chooseTheme,settings,badge,locked,allowed,friendButton,lockCard,directoryMatch,menuPanel,food,catalog,catalogDefaults,change,subjectsForForm,rides,action,dialog,submit};
 })();

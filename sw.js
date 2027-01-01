@@ -1,10 +1,10 @@
 // Change VERSION when shipping an updated shell. Keep other Pages apps' caches intact.
-// v5 includes the campus catalogue, camera cropper and Firestore client bridge.
-const VERSION='v5';
+// v6 caches semester setup and the local eight-semester CSE catalogue.
+const VERSION='v6';
 const ROOT=self.registration.scope;
 const PREFIX='studyhub:'+ROOT+':';
 const CACHE=PREFIX+VERSION;
-const files=['./','./index.html','./styles.css','./data.js','./icons.js','./campus-data.js','./campus-store.js','./campus.js','./photo.js','./cloud.js','./app.js','./media.js','./compat.js','./manifest.json','./assets/campus.svg','./assets/mark.svg','./assets/icon-192.png','./assets/icon-512.png'];
+const files=['./','./index.html','./styles.css','./data.js','./icons.js','./curriculum.js','./academics.js','./campus-data.js','./campus-store.js','./campus.js','./photo.js','./cloud.js','./app.js','./media.js','./compat.js','./manifest.json','./assets/campus.svg','./assets/mark.svg','./assets/icon-192.png','./assets/icon-512.png'];
 const urls=files.map(x=>new URL(x,ROOT).href);
 self.addEventListener('install',event=>event.waitUntil(
  caches.open(CACHE).then(cache=>cache.addAll(urls)).then(()=>self.skipWaiting())
