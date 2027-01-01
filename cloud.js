@@ -18,9 +18,56 @@ const Cloud=(()=>{
  function status(){
   for(const el of $$('[data-sync]')){el.textContent=label();el.dataset.state=session?.connected?'ok':'waiting'}
  }
- function marker(on){
-  try{if(on)sessionStorage.setItem(resumeKey,'1');else sessionStorage.removeItem(resumeKey)}
-  catch{/* In-memory sessions still work without tab storage. */}
+ // localStorage holds only an account hint and a minimal display profile.
+ // The Firebase SDK owns the renewable credential. A forged flag grants no access.
+ let restoring=false,restoreTimer,revision=0,opening=null,observing=false,warned=false;
+ function cachedProfile(){
+  try{
+   const record=JSON.parse(localStorage.getItem(resumeKey)||'null');
+   return record?.signedIn===true&&typeof record.active==='string'&&record.profile?.id===record.active?record:null;
+  }catch{return null}
+ }
+ function rememberAccount(u){
+  if(!u||auth?.currentUser?.uid!==u.id||!auth.currentUser.emailVerified)return;
+  const profile={id:u.id,name:u.name,branch:u.branch,year:u.year};
+  try{
+   const value=JSON.stringify({signedIn:true,active:u.id,profile});
+   if(localStorage.getItem(resumeKey)!==value)localStorage.setItem(resumeKey,value);
+  }catch{
+   if(!warned){warned=true;toast('Device storage is full or blocked. Your sign-in may not survive a restart.')}
+  }
+ }
+ async function protectStorage(){
+  try{
+   // Chrome and installed Android apps can grant persistence silently. Firefox
+   // can ask permission, so leave its interactive request in the privacy panel.
+   if(!navigator.storage?.persist||await navigator.storage.persisted?.())return;
+   if(/Firefox\//i.test(navigator.userAgent||''))return;
+   await navigator.storage?.persist?.();
+  }catch{/* Best effort only. A refusal must not affect authentication. */}
+ }
+ function resumeScreen(problem=''){
+  restoring=true;
+  const box=$('#resume');
+  if(!box)return;
+  $('#shell').hidden=true;box.hidden=false;
+  $('#resume-status').textContent=problem||'Restoring your account…';
+  $('#resume-options').hidden=!problem;
+  clearTimeout(restoreTimer);
+  if(!problem)restoreTimer=setTimeout(()=>{
+   if(restoring)resumeScreen('Still connecting. Retry or open the local demo without signing out.');
+  },10000);
+ }
+ function reveal(){
+  clearTimeout(restoreTimer);restoring=false;
+  const box=$('#resume');
+  if(box){box.hidden=true;$('#shell').hidden=false}
+ }
+ function demo(){
+  // Dismiss the reconnect screen for this visit without deleting the saved login.
+  ++revision;opening=null;
+  if(session&&!live())detach();
+  reveal();route();
  }
  function message(e){
   return ({
@@ -42,7 +89,9 @@ const Cloud=(()=>{
    const [app,a,d]=await Promise.all(['app','auth','database'].map(k=>import(root+'firebase-'+k+'.js')));
    A=a;D=d;
    const client=app.getApps().length?app.getApp():app.initializeApp(config);
-   auth=A.initializeAuth(client,{persistence:[A.browserSessionPersistence,A.inMemoryPersistence]});
+   // Persist across closed tabs, browser restarts and standalone PWA launches.
+   // If localStorage is unavailable, prefer another durable store over a temporary login.
+   auth=A.initializeAuth(client,{persistence:[A.browserLocalPersistence,A.indexedDBLocalPersistence]});
    db=D.getDatabase(client);
    await auth.authStateReady();
   })().catch(e=>{ready=null;throw e});
@@ -77,7 +126,7 @@ const Cloud=(()=>{
    ${note(join?disclosure:reset?'Enter your account email to receive a reset link.':'Connect to your campus feed and private study tools. Your demo data stays on this device.')}
    ${form('cloud',name+address+password+statusBox,reset?'Send reset link':title,view)}
    ${join||reset?button('login','Back to sign in','text-btn'):`<div class="between wrap">${button('join','Create account')}${button('reset','Forgot password?','text-btn')}</div>`}
-   ${note('Firebase Authentication · This session lasts until you sign out or close the tab.')}
+   ${note('Firebase Authentication · Stay signed in on this device. Sign out before leaving a shared device.')}
    </div>`];
  }
  function show(view){
@@ -106,12 +155,15 @@ const Cloud=(()=>{
   if(!old.loaded)return;
   closeAll();Studio.dispose();collapsed.clear();otp=null;
   data=old.local;
-  try{const stored=localStorage.getItem(KEY);if(stored){data=JSON.parse(stored);previous=stored}}catch{}
+  try{const stored=localStorage.getItem(KEY),saved=parseDemo(stored);if(saved){data=saved;previous=stored}}catch{}
   restoreView();nav('dashboard');draw();
  }
  async function logout(){
-  marker(false);detach();email='';info='';
+  // The explicit Sign out action is the only place that removes the local account hint.
   await A.signOut(auth);
+  ++revision;opening=null;
+  try{localStorage.removeItem(resumeKey)}catch{toast('Could not remove the saved account label.')}
+  reveal();detach();email='';info='';
  }
  function apply(w,force=false){
   if(session!==w||w.pending||w.community===undefined||w.privateData===undefined)return;
@@ -121,12 +173,14 @@ const Cloud=(()=>{
    document.activeElement?.matches('input,textarea,select,[contenteditable]')||$('.recording')||$('[data-loading]'))){
    w.timer=setTimeout(()=>apply(w),600);return;
   }
+  if(auth.currentUser?.uid!==w.user.uid)return;
   const state=CampusData.unpack(w.community,w.privateData,w.user);
+  rememberAccount(state.people.find(p=>p.id===w.user.uid));
   if(!w.loaded){
    closeAll();Studio.dispose();collapsed.clear();otp=null;
-   w.local=data;data=state;w.loaded=true;ui=defaults();marker(true);
+   w.local=data;data=state;w.loaded=true;ui=defaults();reveal();
    w.before=CampusData.pack(data);
-   route();toast('Signed in to StudyHub');return;
+   route();if(!w.resumed)toast('Signed in to StudyHub');return;
   }
   data=state;w.before=CampusData.pack(data);
   const missing=o=>o&&((o.kind==='peer'&&!who(o.id))||(o.kind==='post'&&!post(o.id))||(o.kind==='thread'&&!thread(o.id)));
@@ -135,7 +189,7 @@ const Cloud=(()=>{
  }
  function persist(){
   const w=session;
-  if(!w?.loaded||data.active!==w.user.uid)return false;
+  if(!w?.loaded||data.active!==w.user.uid||auth.currentUser?.uid!==w.user.uid)return false;
   let next,patch;
   try{next=CampusData.pack(data);patch=CampusData.diff(w.before,next)}
   catch(e){data=CampusData.unpack(w.community,w.privateData,w.user);toast(e.message);return false}
@@ -152,24 +206,41 @@ const Cloud=(()=>{
   catch{failed();finish();return false}
   return true;
  }
- async function connect(user){
+ // Keep exactly one set of database listeners, even when the SDK reports the
+ // same sign-in during a form submission, a new tab opening or token renewal.
+ function connect(user,resumed=false,forceToken=false){
   if(!user?.emailVerified){show('verify');return}
-  if(live())return;
-  await user.getIdToken(true);
+  if(session?.user.uid===user.uid)return;
+  if(opening?.uid===user.uid)return opening.promise;
+  if(session)detach();
+  const ticket=++revision;
+  const promise=openWorkspace(user,resumed,forceToken,ticket).finally(()=>{
+   if(opening?.ticket===ticket)opening=null;
+  });
+  opening={uid:user.uid,ticket,promise};
+  return promise;
+ }
+ async function openWorkspace(user,resumed,forceToken,ticket){
+  const currentUser=()=>ticket===revision&&auth.currentUser?.uid===user.uid;
+  // A normal restart can reuse a valid token. Refresh explicitly after verification.
+  await user.getIdToken(forceToken);
+  if(!currentUser())return;
   const ref=path=>D.ref(db,path);
   const path='community/'+user.uid+'/profile';
   const initial=await D.get(ref(path));
+  if(!currentUser())return;
   if(!initial.exists()){
    const newcomer=account(user.uid,user.displayName||'Student');
    newcomer.year=1;
    await D.set(ref(path),CampusData.profile(newcomer));
   }
-  if(auth.currentUser?.uid!==user.uid)return;
-  detach();
-  const w=session={user,connected:false,pending:0,listeners:[],loaded:false};
+  if(!currentUser())return;
+  const w=session={user,resumed,connected:false,pending:0,listeners:[],loaded:false};
   function failed(e){
    if(session!==w)return;
-   detach();marker(false);notice(message(e));
+   detach();
+   // A network outage or rejected read must never delete a saved login.
+   if(user.uid===auth.currentUser?.uid)resumeScreen(message(e));
   }
   function watch(key,path){
    w.listeners.push(D.onValue(ref(path),snapshot=>{
@@ -202,6 +273,9 @@ const Cloud=(()=>{
  }
  function action(id){
   if(busy)return;
+  if(id==='demo')return demo();
+  if(id==='retry')return resume();
+  if(id==='home'&&auth?.currentUser?.emailVerified&&!live())return resume();
   if(['home','join','reset','login'].includes(id)){
    if(overlay?.kind==='cloud')email=$('input[name=email]',modal)?.value.trim()||email;
    show(id==='home'&&auth?.currentUser&&!auth.currentUser.emailVerified?'verify':id);
@@ -217,19 +291,56 @@ const Cloud=(()=>{
     await A.sendEmailVerification(auth.currentUser,actions);notice('Verification sent. Check your inbox.');
    }else if(id==='check'){
     const u=auth.currentUser;await u.reload();
-    if(u.emailVerified)await connect(u);else notice('Your email is still unverified. Open the email link first.');
+    if(u.emailVerified)await connect(u,false,true);else notice('Your email is still unverified. Open the email link first.');
    }
   });
  }
- async function init(){
-  if(!hosted())return;
-  window.addEventListener('beforeunload',e=>{if(session?.pending){e.preventDefault();e.returnValue=''}});
-  try{if(!sessionStorage.getItem(resumeKey))return}catch{return}
+ // Resolve the actual SDK user on every launch, even if the hint is missing or
+ // corrupt. The hint affects only the loading UI and cannot unlock a dashboard.
+ async function resume(background=false){
+  if(live()||busy)return;
+  if(!background)resumeScreen();
+  const ticket=++revision;
+  opening=null;
+  if(session&&!live())detach();
   try{
    await setup();
-   if(auth.currentUser?.emailVerified)await connect(auth.currentUser);
-   else marker(false);
-  }catch(e){toast(message(e))}
+   if(!observing){
+    observing=true;
+    let initial=true;
+    A.onAuthStateChanged(auth,user=>{
+     if(initial){initial=false;return}
+     if(busy)return;
+     if(!user||user.uid!==session?.user.uid){
+      ++revision;opening=null;detach();
+      if(restoring){reveal();route()}
+     }
+     if(user?.emailVerified&&!live())void resume();
+    });
+   }
+   if(ticket!==revision||busy)return;
+   const u=auth.currentUser;
+   if(!u?.emailVerified){
+    if(restoring){reveal();route()}
+    return;
+   }
+   if(!restoring)resumeScreen();
+   await connect(u,true);
+  }catch(e){
+   if(restoring&&!live()&&!busy)resumeScreen(message(e));
+  }
+ }
+ function init(){
+  if(!hosted())return false;
+  const saved=cachedProfile();
+  void protectStorage();
+  window.addEventListener('beforeunload',e=>{if(session?.pending){e.preventDefault();e.returnValue=''}});
+  window.addEventListener('online',()=>{if(restoring&&!live())void resume()});
+  // A saved profile or a campus deep link waits for authentication. First-time
+  // visitors can explore the local demo immediately, including when offline.
+  const wait=!!saved||location.hash.includes('_');
+  void resume(!wait);
+  return wait;
  }
  return {live,persist,dialog,panel,syncTag,badge,action,submitForm,init};
 })();

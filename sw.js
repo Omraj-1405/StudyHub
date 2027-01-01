@@ -1,5 +1,6 @@
 // Change VERSION when shipping an updated shell. Keep other Pages apps' caches intact.
-const VERSION='v3';
+// v4 replaces the old tab-only sign-in code on installed PWAs.
+const VERSION='v4';
 const ROOT=self.registration.scope;
 const PREFIX='studyhub:'+ROOT+':';
 const CACHE=PREFIX+VERSION;

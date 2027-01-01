@@ -545,3 +545,10 @@ body.light[data-accent="3"]{--accent:#aa461a;--wash:#da6d2418}
 .mode-label.online i{background:#5de9c6}
 .sync-pill:has([data-state=waiting]) i,.mode-label:has([data-state=waiting]) i{background:#ffcb81}
 @media(max-width:610px){.hero .mode-label{font-size:11px;margin-top:14px}}
+
+/* Keep the account restore screen self-contained, including on a standalone phone launch. */
+#resume:not([hidden]){min-height:100vh;min-height:100dvh;display:grid;place-items:center;padding:24px}
+#resume .panel{max-width:430px;width:100%;padding:28px}
+#resume h1{font-size:24px;letter-spacing:-.025em}
+#resume-options:not([hidden]){display:flex;flex-wrap:wrap;gap:8px}
+#shell[hidden],#resume[hidden],#resume-options[hidden]{display:none}

@@ -14,11 +14,25 @@
   <script defer src="./compat.js"></script>
   <script defer src="./media.js"></script>
   <script defer src="./campus-data.js"></script>
-  <script defer src="./cloud.js"></script>
-  <script defer src="./app.js"></script>
+  <!-- The deferred scripts check durable sign-in before rendering a returning user's dashboard.
+       The version also invalidates older browser and installed app script caches. -->
+  <script defer src="./cloud.js?v=4"></script>
+  <script defer src="./app.js?v=4"></script>
 </head>
 <body>
   <a class="skip" href="#content">Skip to content</a>
+  <!-- This neutral screen keeps the demo and login form out of the way during recovery. -->
+  <section id="resume" hidden aria-live="polite" aria-labelledby="resume-title">
+    <div class="panel block stack">
+      <img src="./assets/mark.svg" alt="" width="44" height="44">
+      <h1 id="resume-title">Opening StudyHub</h1>
+      <p class="muted" id="resume-status" role="status">Restoring your account…</p>
+      <div id="resume-options" hidden>
+        <button type="button" class="primary" data-action="cloud" data-id="retry">Try again</button>
+        <button type="button" class="secondary" data-action="cloud" data-id="demo">Open local demo</button>
+      </div>
+    </div>
+  </section>
   <div id="shell">
     <button id="shade" data-action="drawer" aria-label="Close navigation" tabindex="-1"></button>
     <aside id="rail" aria-label="Navigation"></aside>

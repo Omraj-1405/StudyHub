@@ -14,6 +14,14 @@ An independent dashboard for students at Jaypee University of Engineering & Tech
 
 The live directory starts empty and grows with verified accounts. **Live** indicates a connected session. Keep the tab open while it says **Saving…** or **Reconnecting**. Before leaving, make sure the status has returned to **Live**.
 
+## Staying signed in
+
+After signing in once on this release, close and reopen the site or the installed app in the same browser profile. StudyHub waits for Firebase to validate a returning account before showing private data. The small `studyhub.session.v1` record stores an active ID, sign-in hint, name, branch and year. The Firebase SDK manages the credential separately. Modifying that record cannot grant access.
+
+Use **Account & sync → Sign out** when you are done on a shared device. Other open tabs in the same profile receive the change. Clearing site data, ending a private browsing session, switching browsers, an expired or revoked account, or a storage restriction may require a new sign-in. If the old tab-only session has already closed, sign in once more after upgrading.
+
+On launch the app asks supported browsers for durable storage. Browsers may decline. Firefox users can request it from **Permissions & Privacy**. During a network outage, wait for reconnection or choose **Open local demo** without deleting the remembered account. Offline use is limited to the local workspace.
+
 ## Demo and local development
 
 Open `index.html` directly, or use VS Code Live Server on localhost for service workers and media permissions. Sample profiles, posts, roll numbers, meal plans and coursework illustrate the app. The default demo student is Om Singh. This project is independent of the university. Sample links and names are illustrative and do not verify an identity.
@@ -52,7 +60,7 @@ The local demo uses `studyhub.juet.v1` and `studyhub.juet.v1.views` in localStor
 | Public repository | Application code, Firebase web configuration, rules, tests, artwork and sample data |
 | Shared campus | Any account that verifies an email address can view the shared directory, friend counts, posts, reactions, replies, resources, poll votes, reports and attached media. The app does not check JUET enrolment. |
 | Personal workspace | Only the owning student account can read and change its roll number, friend list, bookmarks, courses, attendance, calendar, lab checklist, custom flashcards and theme. Project administrators can manage the database through Firebase. |
-| Authentication | Firebase handles passwords and email verification. The app uses tab-scoped authentication. It does not write email addresses or passwords to the shared directory. |
+| Authentication | Firebase handles passwords and email verification. Firebase keeps the renewable session in browser local storage with IndexedDB as a durable fallback. It does not write email addresses or passwords to the shared directory. |
 
 Students can only write inside their own user ID. A reply or vote on somebody else’s post is stored under the responding student. The client derives authorship from the path, recomputes counts and validates external links. Accounts can choose their own display names. Share only contact details, photos and recordings that you intend other users to see. External images load from their source sites. Deleting a post hides its conversation. Other users’ reply records can remain in their own database branches.
 
@@ -77,7 +85,7 @@ Attendance uses total classes attended divided by total classes held. Each cours
 3. Create a Realtime Database in locked mode. Paste `database.rules.json` into **Realtime Database → Rules**, review the rules and publish. Alternatively use the Firebase CLI with `firebase deploy --only database --project YOUR_PROJECT_ID`. Keep the top-level read and write denials in place.
 4. In `cloud.js`, set `config` to the new Firebase web app settings and `actions.url` to the full HTTPS Pages URL including the repository path. Update the links in this README. Never commit service-account keys or admin credentials. The [Firebase web configuration](https://firebase.google.com/docs/projects/api-keys) is public by design.
 5. In GitHub, choose **Settings → Pages → Deploy from a branch → main → / (root) → Save**. Wait for the Pages workflow to succeed, then open **Visit site**.
-6. Run `node sync-test.cjs` with a current Node.js release for a local two-client simulation. It uses built-in modules only. Use the Firebase Rules Playground for access tests. Validate the verification email and real hardware permissions separately. Bump `VERSION` in `sw.js` on future releases.
+6. Run `node sync-test.cjs` with a current Node.js release for a local two-client simulation including cold starts, offline recovery, malformed data and sign-out. It uses built-in modules only. Use the Firebase Rules Playground for access tests. Validate the verification email and real hardware permissions separately. Bump `VERSION` in `sw.js` on future releases.
 
 ## Repository contents
 

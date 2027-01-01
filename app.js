@@ -23,9 +23,26 @@ function toast(msg){
  clearTimeout(toast.timer);toast.timer=setTimeout(()=>el.classList.remove('show'),3200);
 }
 let data,previous='',volatile=false;
-try{previous=localStorage.getItem(KEY)||'';const earlier=!previous&&localStorage.getItem('studyhub_juet_guna_os_v5');
- data=previous?JSON.parse(previous):earlier?fromEarlierVersion(earlier):seed()}
-catch{data=seed();volatile=true;toast('Storage unavailable. Changes will last only in this tab.')}
+// Corrupt demo data must never prevent a Firebase account from starting.
+// Keep the original value untouched so it can be recovered separately.
+function parseDemo(raw){
+ try{
+  const d=JSON.parse(raw);
+  if(!d||typeof d.active!=='string'||!['people','posts','threads','notes','items','cards'].every(k=>Array.isArray(d[k])))return null;
+  const u=d.people.find(p=>p?.id===d.active);
+  if(!u||typeof u.name!=='string'||!u.links||!['courses','events','friends','labs','cards','saved'].every(k=>Array.isArray(u[k])))return null;
+  return d;
+ }catch{return null}
+}
+try{
+ previous=localStorage.getItem(KEY)||'';
+ const earlier=!previous&&localStorage.getItem('studyhub_juet_guna_os_v5');
+ data=previous?parseDemo(previous):earlier?fromEarlierVersion(earlier):seed();
+ if(!data)throw Error('Invalid local account data');
+}catch{
+ previous='';data=seed();volatile=true;
+ toast('Local data is unavailable. Your original storage has been left intact.');
+}
 const who=id=>find(data.people,id), me=()=>who(data.active);
 const post=id=>find(data.posts,id), thread=id=>find(data.threads,id);
 const mine=id=>data.active===id, isFriend=id=>me().friends.includes(id);
@@ -40,7 +57,7 @@ function save(){
  if(live())return Cloud.persist();
  if(volatile)return true;
  try{const json=JSON.stringify(data);localStorage.setItem(KEY,json);previous=json;return true}
- catch{if(previous)data=JSON.parse(previous);toast('Storage is full. Try a smaller image or remove an old upload.');return false}
+ catch{if(previous)data=parseDemo(previous)||data;toast('Storage is full. Try a smaller image or remove an old upload.');return false}
 }
 if(!previous&&!volatile)save();
 // View preferences are per account. Date-sensitive choices reset on the next day.
@@ -58,7 +75,12 @@ function restoreView(){
  if(volatile||live())return;
  try{
   const current=JSON.parse(localStorage.getItem(KEY+'.views')||'{}')[data.active];
-  if(current?.day===dateKey()&&current.state)ui={...ui,...current.state};
+  if(current?.day===dateKey()&&current.state){
+   const restored={...ui,...current.state};
+   if(Object.keys(ui).every(k=>typeof restored[k]===typeof ui[k])&&Array.isArray(restored.deck)&&
+      ['Hot','New','Top'].includes(restored.sort)&&restored.day>=0&&restored.day<7&&Number.isInteger(restored.day)&&
+      /^\d{4}-\d\d-\d\d$/.test(restored.date)&&!isNaN(asDate(restored.date)))ui=restored;
+  }
  }catch{/* Invalid preferences can safely be ignored. */}
 }
 restoreView();
@@ -749,6 +771,7 @@ document.addEventListener('error',e=>{
  if(el.closest('.preview')){el.closest('.preview').hidden=true;toast('Unable to preview this image. Check the link.')}
 },true);
 document.addEventListener('keydown',e=>{
+ if($('#shell')?.hidden)return;
  if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){
  if(Studio.active()){e.preventDefault();return}
  e.preventDefault();if(overlay?.kind==='palette')closeModal();else openModal('palette');return;
@@ -770,15 +793,15 @@ modal.addEventListener('click',e=>{
  const r=modal.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)closeModal();
 });
 Studio.init();
-window.addEventListener('hashchange',route);
+window.addEventListener('hashchange',()=>{if(!$('#shell')?.hidden)route()});
 window.addEventListener('storage',e=>{
  if(live()||e.key!==KEY||!e.newValue||e.newValue===previous)return;
- const next=JSON.parse(e.newValue);
+ const next=parseDemo(e.newValue);if(!next)return;
  if(next.active!==data.active||overlay){closeAll();ui=defaults()}
  const changed=next.active!==data.active;previous=e.newValue;data=next;if(changed)restoreView();draw();
 });
-route();
-if(typeof Cloud!=='undefined')Cloud.init();
+// Deferred scripts run after HTML parsing. Check the local account immediately.
+if(typeof Cloud==='undefined'||!Cloud.init())route();
 if('serviceWorker' in navigator&&['http:','https:'].includes(location.protocol)){
  const manifest=document.createElement('link');manifest.rel='manifest';manifest.href='./manifest.json';document.head.append(manifest);
  if(window.isSecureContext)navigator.serviceWorker.register('./sw.js').catch(()=>toast('Offline cache unavailable. The app still works online.'));
