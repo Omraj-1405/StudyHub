@@ -99,7 +99,7 @@ const Curriculum=(()=>{
    const x=list.find(x=>x?.name===name)||{},kind=types.includes(x.kind)?x.kind:'Subject';
    const slot=typeof x.slot==='string'&&/^[a-zA-Z0-9-]{1,44}$/.test(x.slot)&&!seen.has(x.slot)?x.slot:'row'+i;
    seen.add(slot);
-   return {slot,name,kind,code:typeof x.code==='string'?x.code:'',pool:x.pool==='Open'||Object.hasOwn(options,x.pool)?x.pool:'',
+   return {slot,name,kind,link:typeof x.link==='string'?x.link:'',code:typeof x.code==='string'?x.code:'',pool:x.pool==='Open'||Object.hasOwn(options,x.pool)?x.pool:'',
     credits:nonCredit(kind)?0:Number.isFinite(x.credits)&&x.credits>=0&&x.credits<=100?x.credits:null};
   });
  }

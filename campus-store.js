@@ -43,7 +43,7 @@ const CampusStore=(()=>{
     // Existing administrator flags remain untouched. New users can only be ordinary members.
     if(!prior.exists())record.isCreator=false;
     tx.set(profile,record,{merge:true});
-    tx.set(details,{phone:n});tx.set(lock,{uid:id});
+    tx.set(details,{phone:n,email:user.email});tx.set(lock,{uid:id});
    });
   }catch(e){
    if(e.code==='permission-denied')await checkNumber(user,n);
@@ -100,6 +100,11 @@ const CampusStore=(()=>{
    try{await importCSE()}catch{toast('Showing the local CSE curriculum. Reopen StudyHub online to retry the catalogue update.')}
   }
   if(!details)return false;
+  // Backfill only the signed-in user's verified email. Failed contact sync must not block a returning session.
+  if(user.emailVerified && user.email && details.email!==user.email){
+   try{await F.updateDoc(doc('accountDetails/'+id),{email:user.email})}
+   catch{toast('Your contact email could not sync. StudyHub will retry on your next visit.')}
+  }
   if(!record?.migrated){
    // Read only this student's previous records. An interrupted migration can be replayed.
    const old=await legacy()||{},profile=account(id,user.displayName||'Student');

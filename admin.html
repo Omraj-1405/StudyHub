@@ -1,0 +1,888 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0b0e15">
+<meta name="robots" content="noindex,nofollow,noarchive">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-/9aS9DN6GpdWo5x8uPs+cM39GYAXgXL0vlOL9oVFALU=' https://www.gstatic.com/firebasejs/; style-src 'unsafe-inline'; img-src data:; media-src data:; connect-src https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://firestore.googleapis.com https://www.googleapis.com; frame-src https://studyhub-campus-os.firebaseapp.com; object-src 'none'; form-action 'none'; base-uri 'none'">
+<title>StudyHub Admin &amp; Control Panel · JUET Guna</title>
+<style>
+:root{color-scheme:dark;--paper:#0b0e15;--glass:rgba(26,31,45,.84);--line:#ffffff17;--faint:#ffffff09;--muted:#a3adc4;--ink:#f4f6fd;--blue:#88b5ff;--good:#59e2bf;--red:#ff97a6;--shadow:0 16px 60px #01040b2b;--r:20px}
+*{box-sizing:border-box}html{background:var(--paper)}body{margin:0;min-height:100dvh;isolation:isolate;color:var(--ink);font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;letter-spacing:-.008em}
+body:before{content:"";position:fixed;inset:0;z-index:-2;pointer-events:none;background:radial-gradient(60% 70% at 5% 0%,#1835665c,transparent),radial-gradient(60% 70% at 99% 95%,#38295c40,transparent)}
+[hidden]{display:none!important}h1,h2,h3,p,dl,dd{margin:0}h1,h2,h3,strong,b,button{font-weight:620}h1,h2,h3{line-height:1.2;letter-spacing:-.032em}h1{font-size:clamp(27px,3vw,35px)}h2{font-size:20px}h3{font-size:16px}small,.muted{font-size:13px;color:var(--muted)}.hint{margin-top:6px;color:var(--muted);font-size:14px}
+svg{display:block;flex:none}a{color:var(--blue);text-decoration:none}a:hover{text-decoration:underline}button,.btn,input,select,textarea{font:inherit;color:inherit;transition:background .16s,border-color .16s,box-shadow .16s,transform .16s}button,.btn{font-weight:570;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:42px;padding:9px 15px;border-radius:12px;background:#ffffff0b;border:1px solid var(--line);line-height:1.3;font-size:14px}
+button:hover,.btn:hover{background:#ffffff15;text-decoration:none}button:active{transform:scale(.975)}button:disabled{opacity:.48;cursor:wait}button:focus-visible,a:focus-visible,input:focus,select:focus,textarea:focus,summary:focus-visible{outline:2px solid #74a8ff;outline-offset:2px}
+.primary{background:linear-gradient(112deg,#256af5,#4779ef);border-color:#83afff59;box-shadow:0 4px 16px #2368f51f;color:#fff}.primary:hover{background:#427ffa}.danger{background:#ef607218;color:#ff9eaa;border-color:#ff7e9126}.danger:hover{background:#ef607233}.quiet{color:var(--muted);background:none;border-color:transparent}.iconbtn{padding:9px;min-width:41px}.accent{color:var(--blue)}.wide{width:100%}
+input,textarea,select{display:block;min-width:0;width:100%;padding:12px 13px;background:#0c111dba;border:1px solid #ffffff20;border-radius:12px;min-height:46px;line-height:1.35;outline:none;font-size:15px;font-weight:400}textarea{min-height:134px;resize:vertical}option{background:#181e2e}input::placeholder,textarea::placeholder{color:#828da6}label{display:grid;align-content:start;gap:7px;font-size:13px;font-weight:550;color:#d1d9ec;min-width:0}
+.row,.between,.actions,.pill,.brand{display:flex;align-items:center;gap:10px;min-width:0}.between{justify-content:space-between;gap:16px}.wrap,.actions{flex-wrap:wrap}.actions{justify-content:flex-end;margin-top:6px}.stack{display:grid;gap:18px;min-width:0;align-content:start}.tight{gap:10px}.grid{display:grid;gap:16px;grid-template-columns:repeat(2,minmax(0,1fr))}.grid.three{grid-template-columns:repeat(3,minmax(0,1fr))}.grow{flex:1;min-width:0}.break,.card p,td{overflow-wrap:anywhere}.card,dialog{background:var(--glass);border:1px solid var(--line);border-radius:var(--r);box-shadow:var(--shadow);backdrop-filter:blur(26px);-webkit-backdrop-filter:blur(26px);padding:23px;min-width:0}
+#gate{display:grid;place-items:center;min-height:100dvh;padding:26px 16px;position:relative;overflow:hidden}
+#gate:before{content:"";position:absolute;inset:0;z-index:-1;background:radial-gradient(ellipse at 50% 28%,#20458062,transparent 54%),radial-gradient(ellipse at 67% 55%,#24205a6b,transparent 49%)}.login{width:min(442px,100%);padding:0;overflow:hidden;box-shadow:0 28px 100px #02061580;animation:arrive .35s ease both;border-radius:26px}.landscape{position:relative;background:#162947;height:145px;isolation:isolate;overflow:hidden;padding:22px}.landscape>svg{position:absolute;inset:0;width:100%;height:100%;z-index:-2}.landscape:after{content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(160deg,#0c193edb,transparent 69%),linear-gradient(0deg,#161c2b,transparent 28%)}
+.brand{font-size:21px;font-weight:690;letter-spacing:-.055em;color:white}.logo{display:grid;place-items:center;background:linear-gradient(140deg,#5ba3ff,#295feb);width:38px;height:38px;border-radius:12px;box-shadow:inset 0 1px #ffffff4f,0 6px 12px #00133022;color:white}.landscape .brand{font-size:23px}.login-body{padding:24px 31px 27px}.login h1{font-size:27px}.login button.primary{min-height:47px;font-size:15px}.login-foot{display:flex;align-items:center;justify-content:center;gap:8px;font-size:13px;color:var(--muted);border-top:1px solid var(--line);padding-top:19px}.login-foot:hover{color:white}.relative{position:relative}.relative button{position:absolute;right:4px;top:2px}.relative input{padding-right:44px}.error{color:var(--red);font-size:14px}.error:empty{display:none}
+.pill{display:inline-flex;width:fit-content;gap:6px;border-radius:24px;padding:5px 11px;line-height:1.35;background:#74a9ff16;color:#a9caff;font-weight:580;font-size:12px;white-space:nowrap}.live{color:var(--good);background:#48deb515}.live:before,.pending:before{content:"";width:7px;height:7px;background:currentColor;border-radius:100%}.pending{color:#ffd18a;background:#f5bf4518}
+header{background:#0c111edb;border-bottom:1px solid var(--line);backdrop-filter:blur(25px);position:sticky;top:0;z-index:4}.bar,.shell{width:min(1450px,100%);margin:auto;padding-inline:clamp(16px,4vw,64px)}.bar{min-height:76px}.shell{display:grid;grid-template-columns:198px minmax(0,1fr);gap:clamp(26px,3vw,52px);padding-block:34px 55px}.shell aside{position:sticky;top:108px;align-self:start;display:grid;gap:20px;min-width:0}nav{display:flex;flex-direction:column;gap:5px}nav button{text-align:left;background:none;border-color:transparent;color:var(--muted);gap:12px;justify-content:flex-start;padding:13px 15px;font-size:15px}nav button[aria-current=page],.tabs button[aria-pressed=true]{background:#488cff25;color:#a8ccff;border-color:#6c9aff28}nav button[aria-current=page] svg{color:#75acff}aside .btn{border-top:1px solid var(--line);border-radius:0;justify-content:flex-start;padding-block:19px}
+main{min-width:0}main>.between{margin-bottom:25px}#view{display:grid;gap:20px;min-width:0}.update{color:var(--muted);font-size:12px;white-space:nowrap}
+.stats{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px}.stat{padding:19px 16px;display:flex;gap:16px;align-items:start;justify-content:space-between;flex-direction:column;position:relative;overflow:hidden}.tile,.avatar{border-radius:12px;background:color-mix(in srgb,var(--c,#8cafff) 14%,transparent);color:var(--c,#8cafff);width:39px;height:39px;display:grid;place-items:center;flex:none}.stat strong{font-size:28px;display:block;letter-spacing:-.04em;line-height:1.25;overflow-wrap:anywhere}.stat small{display:block;margin-top:3px}.metrics{display:grid;grid-template-columns:1.3fr 1fr;gap:20px}
+.storage{background:linear-gradient(145deg,#1d2a43,#181e2d 76%)}.amount{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}.amount b{font-size:30px;letter-spacing:-.045em;line-height:1.25}.meter{height:11px;background:#ffffff13;border-radius:14px;overflow:hidden;display:flex}.meter i{display:block;height:100%;border-radius:10px;background:linear-gradient(90deg,#4f86ff,#74dbc3);min-width:2px}.meter i.hot{background:#ffae70}.data-row{display:flex;justify-content:space-between;align-items:center;gap:12px;font-size:14px}.data-row span{display:flex;align-items:center;gap:9px;color:#bdc8e0}.dot{width:8px;height:8px;border-radius:100%;background:var(--c)}.data-row strong{white-space:nowrap;font-size:14px;font-variant-numeric:tabular-nums}.quota{display:grid;gap:13px}.quota .data-row{padding-bottom:11px;border-bottom:1px solid var(--line)}
+.tabs{display:flex;align-items:center;gap:5px;overflow:auto;scrollbar-width:thin}.tabs button{flex:1 0 auto;white-space:nowrap;color:var(--muted);background:transparent;border-color:transparent;padding:9px 16px}.tabs.box{background:#090f1a87;border:1px solid var(--line);padding:4px;border-radius:16px}.tabs button:hover{color:white;background:#ffffff0c}.list{min-width:0}.list>article{padding:17px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}.list>article:last-child{border:0;padding-bottom:0}.list>article:first-child{padding-top:0}.list>article h3{margin:4px 0}.description{white-space:pre-line;word-break:break-word;color:#c8d1e4;font-size:14px}.coursecode{color:var(--blue);font-size:13px;font-weight:650}.empty{text-align:center;padding:36px 10px;display:grid;gap:7px;place-items:center;color:var(--muted)}.empty h3{color:#e7eefa}
+.search{max-width:390px;position:relative;flex:1;min-width:min(100%,225px)}.search svg{position:absolute;left:13px;top:14px;color:var(--muted)}.search input{padding-left:41px}.thumb,.avatar{object-fit:cover;overflow:hidden}.avatar{border-radius:50%}.thumb{width:88px;height:88px;background:#0c111e;border-radius:15px}.post-img{width:100%;max-height:290px;object-fit:contain;border-radius:12px;background:#0c111e}audio{width:100%;height:40px}.scroll{overflow:auto}table{border-collapse:collapse;width:100%;font-size:14px;table-layout:fixed}th{font-size:12px;font-weight:600;color:var(--muted);text-align:left}td,th{padding:15px 8px;border-bottom:1px solid var(--line)}tr:last-child td{border:0}th:first-child{width:34%}th:nth-child(2){width:39%}.account{min-width:0;display:grid;gap:4px}.account small{color:#bcc7dc}.strip{padding:12px 14px;border:1px solid #87afff22;background:#659efa0b;border-radius:12px;color:#bbceee;font-size:13px}
+dialog{max-height:88dvh;overflow:auto;padding:23px;width:min(505px,calc(100vw - 24px));background:#171d2bf7;color:inherit;box-shadow:0 22px 120px #0009}dialog::backdrop{background:#030711b3;backdrop-filter:blur(7px)}dialog[open]{animation:arrive .2s ease both}#toast{position:fixed;bottom:max(25px,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);padding:12px 20px;border:1px solid #ffffff26;border-radius:16px;box-shadow:var(--shadow);background:#25334c;color:white;font-size:14px;z-index:6;max-width:90vw;width:max-content}#toast:empty{display:none}
+@keyframes arrive{from{opacity:0;transform:translateY(7px)}to{opacity:1;transform:none}}
+@media(max-width:1120px){.stat{padding:16px 13px}.shell{grid-template-columns:170px minmax(0,1fr);gap:23px;padding-inline:22px}.metrics{grid-template-columns:1fr 1fr;gap:14px}.card:not(.login){padding:18px}.stats{gap:9px}.bar{padding-inline:22px}}
+@media(max-width:950px){.shell{display:block;padding-top:16px}.shell aside{position:static;margin-bottom:22px;display:flex;align-items:center;gap:8px;justify-content:space-between}nav{overflow:auto;flex-direction:row;scrollbar-width:none}nav button{white-space:nowrap;font-size:14px;padding:10px 13px}aside .btn{padding:10px;border:0}aside .btn span{display:none}.bar{min-height:66px}}
+@media(max-width:700px){.bar,.shell{padding-inline:15px}.bar{gap:7px}.bar .brand{gap:7px;font-size:18px}.bar .logo{width:32px;height:32px}.bar .pill{font-size:11px;padding:5px 8px}.minor{display:none}.login-body{padding:21px}.login .landscape{height:118px}.bar button{padding:8px}.grid,.metrics{grid-template-columns:1fr}.grid.three{grid-template-columns:1.4fr 1fr 1fr;gap:8px}.three select{padding:10px 6px}#view{gap:15px}.stats{grid-template-columns:1fr 1fr}.stat{gap:8px;flex-direction:row;align-items:center;justify-content:start}.stat:last-child{grid-column:span 2}.stat strong{font-size:24px}.stat small{font-size:12px}.stat .tile{width:34px;height:34px}.card.stat{padding:14px 11px}.between{gap:10px}.update{display:none}main>.between{margin-bottom:18px}.hint{font-size:13px}.tabs button{font-size:13px;padding:9px 12px}.actions button{flex:auto}.list .between{flex-wrap:wrap}.list>article>.row:first-child{align-items:start}.thumb{width:70px;height:70px}input,textarea,select{font-size:16px}table,tbody,td,tr{display:block}tr{padding:15px 0;border-bottom:1px solid var(--line)}tr:last-child{border-bottom:none}td{padding:3px 0;border:0}td+td{margin-left:49px}thead{display:none}.stack{gap:14px}.stack.tight{gap:9px}.search{max-width:100%}}
+@media(max-width:390px){.card.stat{flex-direction:column;align-items:start}.card.stat:last-child{flex-direction:row;align-items:center}.bar .pill.role{display:none}.bar .row{gap:5px}.grid.three{grid-template-columns:1fr 1fr}.grid.three label:first-child{grid-column:span 2}}
+.brand:hover{text-decoration:none}.login-body .tight{gap:7px}
+@media(max-width:700px){aside .btn{display:none}nav{width:100%;gap:2px}nav button{flex:1;flex-direction:column;justify-content:center;padding:9px 0;gap:6px;font-size:clamp(10px,2.85vw,12px);min-width:0;letter-spacing:-.02em}nav button:last-child{flex-grow:1.12}#dayEditor .tabs{gap:0;padding:3px}#dayEditor .tabs button{flex:1;min-width:0;font-size:12px;padding:9px 1px;min-height:37px}.tabs{scrollbar-width:none}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<section id="gate" aria-label="Admin sign in">
+ <div class="card login">
+  <div class="landscape">
+   <svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 312" preserveAspectRatio="xMaxYMid slice">
+<defs>
+ <linearGradient id="sky" x2=".12" y2="1"><stop stop-color="#122555"/><stop offset=".34" stop-color="#384f9d"/><stop offset=".61" stop-color="#8f83cd"/><stop offset=".78" stop-color="#f8a08a"/><stop offset="1" stop-color="#faac69"/></linearGradient>
+ <radialGradient id="glow"><stop stop-color="#ffbb89" stop-opacity=".84"/><stop offset="1" stop-color="#ff9577" stop-opacity="0"/></radialGradient>
+ <linearGradient id="wall" x2=".12" y2="1"><stop stop-color="#b56256"/><stop offset=".6" stop-color="#6a3950"/><stop offset="1" stop-color="#2b2344"/></linearGradient>
+ <linearGradient id="shade" x2="0" y2="1"><stop stop-color="#643451"/><stop offset="1" stop-color="#262341"/></linearGradient>
+ <linearGradient id="edge"><stop stop-color="#111a32"/><stop offset=".24" stop-color="#101e3c" stop-opacity=".98"/><stop offset=".55" stop-color="#111b35" stop-opacity=".24"/><stop offset=".72" stop-color="#171b30" stop-opacity="0"/></linearGradient>
+ <g id="tree"><path d="M-3 1l1-32a11 11 0 0 1-15-8 12 12 0 0 1-3-20 11 11 0 0 1 7-15 14 14 0 0 1 27 0 10 10 0 0 1 6 14 15 15 0 0 1-1 20Q16-25 3-30L4 1Z"/></g>
+ <g id="w"><path d="M0 0h16v22H0z" fill="#2a2543"/><path d="M2 2h12v18H2z"/><path d="M8 1v20M1 8h14" stroke="#372446" stroke-width="1.5"/><path d="M-2 22h21" stroke="#bc705d" stroke-width="2"/></g>
+ <g id="bird"><path d="M0 0q8-1 12 4 4-8 15-9-11 4-14 13Q9 3 0 0"/></g>
+ <g id="wing"><path fill="url(#wall)" d="M0 0h264v131H0z"/><path fill="#3b2846" d="M0 3h264v6H0zM0 40h264v4H0zM0 75h264v5H0z"/>
+ <use href="#w" x="9" y="13" fill="#38304e"/><use href="#w" x="37" y="13" fill="#ffb05d"/><use href="#w" x="65" y="13" fill="#454268"/><use href="#w" x="93" y="13" fill="#292a52"/><use href="#w" x="121" y="13" fill="#454268"/><use href="#w" x="149" y="13" fill="#ee9e67"/><use href="#w" x="177" y="13" fill="#ffcd86"/><use href="#w" x="205" y="13" fill="#ee9e67"/><use href="#w" x="233" y="13" fill="#292a52"/>
+<use href="#w" x="9" y="47" fill="#454268"/><use href="#w" x="37" y="47" fill="#454268"/><use href="#w" x="65" y="47" fill="#ee9e67"/><use href="#w" x="93" y="47" fill="#ffcd86"/><use href="#w" x="121" y="47" fill="#ffb05d"/><use href="#w" x="149" y="47" fill="#ee9e67"/><use href="#w" x="177" y="47" fill="#ffb05d"/><use href="#w" x="205" y="47" fill="#292a52"/><use href="#w" x="233" y="47" fill="#292a52"/>
+<use href="#w" x="9" y="81" fill="#ee9e67"/><use href="#w" x="37" y="81" fill="#ffcd86"/><use href="#w" x="65" y="81" fill="#38304e"/><use href="#w" x="93" y="81" fill="#292a52"/><use href="#w" x="121" y="81" fill="#38304e"/><use href="#w" x="149" y="81" fill="#292a52"/><use href="#w" x="177" y="81" fill="#38304e"/><use href="#w" x="205" y="81" fill="#ffb05d"/><use href="#w" x="233" y="81" fill="#ffcd86"/>
+ <path fill="#502c46" d="M0 0h6v121H0zM57 0h8v121h-8zM113 0h8v121h-8zM169 0h8v121h-8zM225 0h8v121h-8z"/>
+ <path d="M-5-1h274M0 40h264M0 75h264" stroke="#e49266" stroke-width="2"/><path d="M-5-8h274v6H-5z" fill="#683852"/></g>
+ <g id="arch"><path d="M0 56V16a16 16 0 0 1 32 0v40" fill="#281f38" stroke="#d88460" stroke-width="4"/><path d="M5 55V16a11 11 0 0 1 22 0v39" fill="#efa065"/><path d="M10 56V16a8 8 0 0 1 16 0v40" fill="#48304b"/><path stroke="#f0a266" stroke-width="2" d="M2 21h28"/></g>
+ <g id="pier"><path fill="url(#wall)" d="M0 0h55v143H0z"/><path fill="#452844" d="M40 0h15v143H40z"/>
+ <path fill="#ef9463" d="M0 0h3v123H0zm-4-4h60v5H-4zm1 10h43v2H-3z"/>
+ <use href="#w" x="12" y="15" fill="#454268"/>
+<use href="#w" x="12" y="49" fill="#454268"/>
+<use href="#w" x="12" y="83" fill="#ffb05d"/>
+ </g>
+ <g id="light"><path d="M0 0v-50l7-7h13" fill="none" stroke="#13172e" stroke-width="2"/><ellipse cx="15" cy="-55" rx="6" ry="1.5" fill="#fff4bf"/><circle cx="15" cy="-55" r="16" fill="url(#glow)"/></g>
+</defs>
+<path fill="url(#sky)" d="M0 0h1280v312H0z"/>
+<g fill="#d6eaff"><circle cx="1" cy="140" r="0.7" opacity="0.63"/><circle cx="594" cy="75" r="1.0" opacity="0.37"/><circle cx="249" cy="14" r="0.7" opacity="0.88"/><circle cx="699" cy="28" r="0.8" opacity="0.34"/><circle cx="267" cy="142" r="0.7" opacity="0.33"/><circle cx="660" cy="15" r="0.6" opacity="0.69"/><circle cx="494" cy="116" r="0.4" opacity="0.36"/><circle cx="429" cy="129" r="0.5" opacity="0.43"/><circle cx="968" cy="113" r="0.4" opacity="0.79"/><circle cx="703" cy="80" r="1.2" opacity="0.42"/><circle cx="1141" cy="135" r="0.7" opacity="0.38"/><circle cx="1067" cy="121" r="0.7" opacity="0.31"/><circle cx="1277" cy="123" r="1.0" opacity="0.85"/><circle cx="986" cy="40" r="0.8" opacity="0.38"/><circle cx="1111" cy="94" r="0.3" opacity="0.51"/><circle cx="592" cy="7" r="0.8" opacity="0.70"/><circle cx="491" cy="117" r="0.5" opacity="0.97"/><circle cx="869" cy="141" r="0.9" opacity="0.62"/><circle cx="674" cy="87" r="0.4" opacity="0.41"/><circle cx="1098" cy="9" r="0.5" opacity="0.41"/><circle cx="212" cy="25" r="1.2" opacity="0.49"/><circle cx="74" cy="26" r="0.4" opacity="0.83"/><circle cx="1196" cy="79" r="0.5" opacity="0.32"/><circle cx="605" cy="16" r="0.8" opacity="0.53"/><circle cx="1103" cy="125" r="0.9" opacity="0.46"/><circle cx="17" cy="94" r="1.0" opacity="0.69"/><circle cx="768" cy="26" r="0.4" opacity="0.99"/><circle cx="855" cy="48" r="0.9" opacity="0.66"/><circle cx="133" cy="119" r="0.9" opacity="0.91"/><circle cx="424" cy="113" r="0.8" opacity="0.83"/><circle cx="12" cy="34" r="0.7" opacity="0.36"/><circle cx="322" cy="135" r="0.8" opacity="0.29"/><circle cx="1137" cy="64" r="0.6" opacity="0.92"/><circle cx="243" cy="67" r="1.0" opacity="0.93"/><circle cx="599" cy="130" r="0.4" opacity="0.50"/><circle cx="516" cy="92" r="0.6" opacity="0.94"/><circle cx="1254" cy="70" r="0.5" opacity="0.52"/><circle cx="649" cy="16" r="0.5" opacity="0.48"/><circle cx="319" cy="26" r="0.9" opacity="0.37"/><circle cx="425" cy="122" r="0.5" opacity="0.39"/><circle cx="1265" cy="99" r="0.4" opacity="0.70"/><circle cx="554" cy="15" r="0.9" opacity="0.40"/><circle cx="826" cy="99" r="1.2" opacity="0.39"/><circle cx="195" cy="95" r="0.9" opacity="0.42"/><circle cx="793" cy="53" r="1.0" opacity="0.34"/><circle cx="374" cy="111" r="1.2" opacity="0.80"/><circle cx="1086" cy="6" r="0.5" opacity="0.98"/><circle cx="339" cy="25" r="0.3" opacity="0.43"/><circle cx="828" cy="141" r="0.8" opacity="0.94"/><circle cx="147" cy="85" r="0.5" opacity="0.84"/><circle cx="469" cy="147" r="0.7" opacity="0.62"/><circle cx="4" cy="1" r="0.3" opacity="0.45"/><circle cx="659" cy="14" r="1.1" opacity="0.32"/><circle cx="313" cy="45" r="0.5" opacity="0.70"/><circle cx="1135" cy="75" r="1.0" opacity="0.49"/><circle cx="268" cy="80" r="0.4" opacity="0.91"/><circle cx="414" cy="24" r="1.1" opacity="0.65"/><circle cx="187" cy="139" r="1.1" opacity="0.77"/><circle cx="1046" cy="128" r="0.8" opacity="0.78"/><circle cx="101" cy="148" r="0.5" opacity="0.47"/><circle cx="847" cy="31" r="0.9" opacity="0.71"/><circle cx="235" cy="90" r="1.2" opacity="0.69"/><circle cx="370" cy="88" r="0.4" opacity="0.35"/><circle cx="736" cy="1" r="0.9" opacity="0.66"/><circle cx="744" cy="53" r="1.1" opacity="0.42"/><circle cx="997" cy="41" r="0.7" opacity="0.91"/><circle cx="569" cy="27" r="1.2" opacity="0.87"/><circle cx="1034" cy="7" r="0.5" opacity="0.74"/><circle cx="220" cy="87" r="1.0" opacity="0.54"/><circle cx="0" cy="129" r="0.4" opacity="0.37"/><circle cx="601" cy="56" r="0.5" opacity="0.97"/><circle cx="679" cy="28" r="0.8" opacity="0.40"/><circle cx="924" cy="61" r="0.5" opacity="0.33"/><circle cx="691" cy="17" r="0.6" opacity="0.48"/><circle cx="702" cy="122" r="0.5" opacity="0.39"/><circle cx="314" cy="16" r="0.3" opacity="0.73"/><circle cx="1061" cy="58" r="0.8" opacity="0.68"/><circle cx="870" cy="32" r="0.6" opacity="0.75"/><circle cx="29" cy="22" r="1.2" opacity="0.31"/><circle cx="394" cy="86" r="1.0" opacity="0.33"/><circle cx="518" cy="57" r="0.7" opacity="0.44"/><circle cx="480" cy="146" r="0.9" opacity="0.39"/><circle cx="880" cy="20" r="0.6" opacity="0.84"/><circle cx="710" cy="10" r="0.9" opacity="0.94"/><circle cx="1016" cy="71" r="1.0" opacity="0.79"/><circle cx="365" cy="126" r="0.5" opacity="0.39"/><circle cx="272" cy="48" r="1.0" opacity="0.82"/></g>
+<ellipse fill="url(#glow)" cx="808" cy="206" rx="288" ry="130"/>
+<g fill="#ffb6ac" opacity=".48"><path d="m467 129 111-16 61 1 83-8-38 10 64 2-60 6-82-1zM668 149l106-16 73-1-18 5 52 3-166 6zM1070 113l81-13 54-2 41-12 34 2v12l-63 2-51 10zM1025 158l34-10 86-5 68-14 67-4v10l-109 6-33 9z"/></g>
+<path d="m771 88 64-6 42 2-84 6zm301 44 59-9 65-2-69 7zM549 154l74-9 39 3-86 7z" fill="#ffae96" opacity=".7"/>
+<circle r="31" cx="800" cy="184" fill="#ffdfa4"/>
+<g fill="#131b3a"><use href="#bird" transform="translate(711 90) rotate(-8) scale(.8)"/><use href="#bird" transform="translate(749 76) rotate(13) scale(.62)"/><use href="#bird" transform="translate(759 102) rotate(19) scale(.42)"/><use href="#bird" transform="translate(1100 74) scale(.5)"/></g>
+<path d="M0 184 512 177l63-19 76 26 50-6 93 30 92-29 55 15 46-26 90 7 28 10 63-9 112-35v171H0Z" fill="#5c507d"/>
+<path d="m0 202 516-27 85 17 51-2 57 19 68 4 76 12 71-30 94 10 102-9 71-27 36 7 53-13v149H0Z" fill="#373864"/>
+<g fill="#30345c"><use href="#tree" transform="translate(0 277) scale(0.47)"/>
+<use href="#tree" transform="translate(31 258) scale(0.84)"/>
+<use href="#tree" transform="translate(62 259) scale(0.73)"/>
+<use href="#tree" transform="translate(94 266) scale(0.65)"/>
+<use href="#tree" transform="translate(125 270) scale(0.84)"/>
+<use href="#tree" transform="translate(157 261) scale(0.66)"/>
+<use href="#tree" transform="translate(188 262) scale(0.67)"/>
+<use href="#tree" transform="translate(220 273) scale(0.72)"/>
+<use href="#tree" transform="translate(251 272) scale(0.68)"/>
+<use href="#tree" transform="translate(282 274) scale(0.19)"/>
+<use href="#tree" transform="translate(314 256) scale(0.24)"/>
+<use href="#tree" transform="translate(345 275) scale(0.62)"/>
+<use href="#tree" transform="translate(377 274) scale(0.67)"/>
+<use href="#tree" transform="translate(408 276) scale(0.25)"/>
+<use href="#tree" transform="translate(440 254) scale(0.66)"/>
+<use href="#tree" transform="translate(471 267) scale(0.13)"/>
+<use href="#tree" transform="translate(502 267) scale(0.22)"/>
+<use href="#tree" transform="translate(534 276) scale(0.15)"/>
+<use href="#tree" transform="translate(565 271) scale(0.64)"/>
+<use href="#tree" transform="translate(597 263) scale(0.52)"/>
+<use href="#tree" transform="translate(628 277) scale(0.55)"/>
+<use href="#tree" transform="translate(660 274) scale(0.21)"/>
+<use href="#tree" transform="translate(691 276) scale(0.35)"/>
+<use href="#tree" transform="translate(722 258) scale(0.14)"/>
+<use href="#tree" transform="translate(754 275) scale(0.56)"/>
+<use href="#tree" transform="translate(785 276) scale(0.25)"/>
+<use href="#tree" transform="translate(817 255) scale(0.43)"/>
+<use href="#tree" transform="translate(848 264) scale(0.83)"/>
+<use href="#tree" transform="translate(880 259) scale(0.59)"/>
+<use href="#tree" transform="translate(911 267) scale(0.56)"/>
+<use href="#tree" transform="translate(942 260) scale(0.63)"/>
+<use href="#tree" transform="translate(974 264) scale(0.65)"/>
+<use href="#tree" transform="translate(1005 276) scale(0.27)"/>
+<use href="#tree" transform="translate(1037 274) scale(0.35)"/>
+<use href="#tree" transform="translate(1068 273) scale(0.69)"/>
+<use href="#tree" transform="translate(1100 261) scale(0.50)"/>
+<use href="#tree" transform="translate(1131 259) scale(0.51)"/>
+<use href="#tree" transform="translate(1162 264) scale(0.78)"/>
+<use href="#tree" transform="translate(1194 264) scale(0.26)"/>
+<use href="#tree" transform="translate(1225 262) scale(0.77)"/>
+<use href="#tree" transform="translate(1257 262) scale(0.44)"/>
+<use href="#tree" transform="translate(1288 270) scale(0.40)"/></g>
+<use href="#wing" transform="translate(522 232) scale(.75)"/>
+<use href="#wing" x="675" y="198"/><use href="#wing" x="1020" y="198"/>
+<use href="#pier" x="675" y="187"/><use href="#pier" x="1207" y="187"/>
+<use href="#pier" x="838" y="178"/><use href="#pier" x="1071" y="178"/>
+<path stroke="#292344" stroke-width="2" d="M979 110V34"/>
+<path fill="#ff9662" d="M980 35c17-7 20 6 38-1-15 21-21 1-38 10Z"/>
+<path fill="#ffe6c4" d="M980 42c17-7 20 6 34-3-11 18-19 5-34 10Z"/>
+<path fill="#1d8974" d="M980 49c17-7 20 6 32-4-5 18-24 5-32 11Z"/>
+<path d="M914 129h131v140H914z" fill="url(#shade)"/>
+<path d="M927 98h105v122H927z" fill="url(#wall)"/><path d="M1013 99h19v118h-19z" fill="#402741"/>
+<path d="M919 98h119l-12-10h-94Z" fill="#432945"/><path d="M920 99h119M925 108h88M925 164h89" stroke="#f09861" stroke-width="3"/>
+<path d="M931 88q9-23 48-23t48 23" fill="#482b49"/><path d="M933 88q9-21 46-23-23 6-27 23" fill="#ba6458"/>
+<path d="M935 113v48m69-48v48m-64-48v48m59-48v48" stroke="#ee9966" stroke-width="2"/>
+<circle r="23" cx="970" cy="136" fill="#392641" stroke="#e8956b" stroke-width="3"/>
+<circle r="18" cx="970" cy="136" fill="#ffdf9c"/><path stroke="#452940" stroke-width="3" fill="none" d="M960 130l10 6 6-11"/>
+<path fill="url(#wall)" d="M882 191h191v121H882z"/>
+<path fill="#402642" d="M873 190l97-25 109 25z"/><path fill="#d37b55" d="M885 188l85-20 85 20z"/>
+<path d="M873 191h204M878 200h184" stroke="#ffaf6b" stroke-width="4"/>
+<use href="#arch" x="904" y="214"/><use href="#arch" x="954" y="214"/><use href="#arch" x="1004" y="214"/>
+<path d="M890 201v65m157-65v65m-166 2h183" stroke="#d57654" stroke-width="6"/>
+<path fill="#211d36" d="M874 271h206v41H874z"/>
+<g fill="#151d38"><use href="#tree" transform="translate(0 320) scale(0.92)"/>
+<use href="#tree" transform="translate(32 336) scale(0.54)"/>
+<use href="#tree" transform="translate(64 333) scale(1.14)"/>
+<use href="#tree" transform="translate(96 328) scale(0.56)"/>
+<use href="#tree" transform="translate(128 324) scale(1.04)"/>
+<use href="#tree" transform="translate(160 327) scale(1.02)"/>
+<use href="#tree" transform="translate(193 326) scale(0.87)"/>
+<use href="#tree" transform="translate(225 324) scale(1.21)"/>
+<use href="#tree" transform="translate(257 324) scale(0.79)"/>
+<use href="#tree" transform="translate(289 339) scale(1.19)"/>
+<use href="#tree" transform="translate(321 338) scale(0.91)"/>
+<use href="#tree" transform="translate(354 322) scale(1.07)"/>
+<use href="#tree" transform="translate(386 326) scale(0.49)"/>
+<use href="#tree" transform="translate(418 321) scale(0.86)"/>
+<use href="#tree" transform="translate(450 336) scale(0.85)"/>
+<use href="#tree" transform="translate(482 332) scale(0.70)"/>
+<use href="#tree" transform="translate(515 330) scale(0.90)"/>
+<use href="#tree" transform="translate(547 340) scale(1.15)"/>
+<use href="#tree" transform="translate(579 344) scale(0.54)"/>
+<use href="#tree" transform="translate(611 343) scale(0.93)"/>
+<use href="#tree" transform="translate(643 326) scale(0.63)"/>
+<use href="#tree" transform="translate(676 321) scale(0.49)"/>
+<use href="#tree" transform="translate(708 328) scale(0.51)"/>
+<use href="#tree" transform="translate(740 322) scale(1.05)"/>
+<use href="#tree" transform="translate(772 341) scale(0.57)"/>
+<use href="#tree" transform="translate(804 323) scale(0.91)"/>
+<use href="#tree" transform="translate(837 324) scale(0.92)"/>
+<use href="#tree" transform="translate(869 328) scale(1.09)"/>
+<use href="#tree" transform="translate(901 332) scale(0.54)"/>
+<use href="#tree" transform="translate(933 340) scale(0.80)"/>
+<use href="#tree" transform="translate(965 342) scale(0.78)"/>
+<use href="#tree" transform="translate(998 325) scale(0.91)"/>
+<use href="#tree" transform="translate(1030 340) scale(0.92)"/>
+<use href="#tree" transform="translate(1062 343) scale(1.19)"/>
+<use href="#tree" transform="translate(1094 338) scale(1.11)"/>
+<use href="#tree" transform="translate(1126 337) scale(0.54)"/>
+<use href="#tree" transform="translate(1159 341) scale(1.03)"/>
+<use href="#tree" transform="translate(1191 344) scale(0.86)"/>
+<use href="#tree" transform="translate(1223 329) scale(0.99)"/>
+<use href="#tree" transform="translate(1255 338) scale(0.96)"/>
+<use href="#tree" transform="translate(1287 334) scale(1.09)"/></g>
+<g fill="#10162e"><use href="#tree" transform="translate(0 367) scale(0.99)"/>
+<use href="#tree" transform="translate(45 372) scale(1.02)"/>
+<use href="#tree" transform="translate(91 371) scale(1.14)"/>
+<use href="#tree" transform="translate(136 369) scale(0.94)"/>
+<use href="#tree" transform="translate(182 357) scale(0.83)"/>
+<use href="#tree" transform="translate(227 373) scale(0.98)"/>
+<use href="#tree" transform="translate(273 354) scale(0.98)"/>
+<use href="#tree" transform="translate(318 355) scale(1.22)"/>
+<use href="#tree" transform="translate(364 353) scale(0.81)"/>
+<use href="#tree" transform="translate(409 354) scale(0.89)"/>
+<use href="#tree" transform="translate(455 357) scale(1.29)"/>
+<use href="#tree" transform="translate(500 373) scale(0.80)"/>
+<use href="#tree" transform="translate(546 365) scale(1.46)"/>
+<use href="#tree" transform="translate(591 355) scale(1.14)"/>
+<use href="#tree" transform="translate(637 361) scale(1.44)"/>
+<use href="#tree" transform="translate(682 368) scale(1.36)"/>
+<use href="#tree" transform="translate(728 358) scale(0.90)"/>
+<use href="#tree" transform="translate(773 362) scale(1.10)"/>
+<use href="#tree" transform="translate(819 363) scale(0.92)"/>
+<use href="#tree" transform="translate(864 368) scale(1.10)"/>
+<use href="#tree" transform="translate(910 358) scale(1.20)"/>
+<use href="#tree" transform="translate(955 364) scale(0.99)"/>
+<use href="#tree" transform="translate(1001 361) scale(1.30)"/>
+<use href="#tree" transform="translate(1046 354) scale(1.30)"/>
+<use href="#tree" transform="translate(1092 369) scale(1.06)"/>
+<use href="#tree" transform="translate(1137 376) scale(1.46)"/>
+<use href="#tree" transform="translate(1183 374) scale(1.44)"/>
+<use href="#tree" transform="translate(1228 364) scale(0.81)"/>
+<use href="#tree" transform="translate(1274 353) scale(1.13)"/><use href="#tree" transform="translate(1256 309) scale(2.1)"/><use href="#tree" transform="translate(562 309) scale(1.95)"/></g>
+<path d="m0 285 409-31 160 8 151 23 250 7 236-13 74-4v37H0Z" fill="#0d1328"/>
+<use href="#light" x="621" y="305"/><use href="#light" x="789" y="310"/><use href="#light" x="1131" y="302"/>
+<path fill="url(#edge)" d="M0 0h1280v312H0z"/>
+</svg>
+   <div class="brand"><span class="logo" data-icon="cap"></span>StudyHub</div>
+  </div>
+  <div class="login-body stack">
+   <div><h1>Admin sign in</h1><p class="hint">Use your authorized account for JUET Guna.</p></div>
+   <form id="credentials" class="stack">
+    <label>Email address<input required autocomplete="username" name="email" type="email" maxlength="320" placeholder="you@example.com"></label>
+    <div class="stack tight"><label for="password">Password</label><div class="relative"><input id="password" required autocomplete="current-password" type="password" name="password" placeholder="Enter your password"><button type="button" id="reveal" class="iconbtn quiet" aria-label="Show password" data-icon="eye"></button></div></div>
+    <div id="loginError" class="error" role="alert"></div>
+    <button class="primary" type="submit" id="submitLogin" disabled>Connecting…</button>
+   </form>
+   <a class="login-foot" href="https://omraj-1405.github.io/StudyHub/">Back to StudyHub <span data-icon="external"></span></a>
+  </div>
+ </div>
+</section>
+<div id="workspace" hidden>
+ <header><div class="bar between"><a href="https://omraj-1405.github.io/StudyHub/" target="_blank" rel="noopener noreferrer" class="brand" aria-label="StudyHub student app"><span class="logo" data-icon="cap"></span>StudyHub <span class="minor">Admin</span></a>
+  <div class="row"><span id="status" class="pill pending" role="status">Connecting</span><span class="pill role" id="role"></span><button id="logout" class="quiet" aria-label="Sign out"><span data-icon="logout"></span><span class="minor">Sign out</span></button></div></div></header>
+ <div class="shell">
+  <aside><nav aria-label="Admin sections"></nav><a class="btn quiet" aria-label="Open StudyHub" href="https://omraj-1405.github.io/StudyHub/" target="_blank" rel="noopener noreferrer"><span>Student app</span><span data-icon="external"></span></a></aside>
+  <main><div class="between"><div><h1 id="page"></h1><p class="hint" id="intro"></p></div><span class="update" id="updated"></span></div>
+   <div id="warning" role="alert" class="error"></div><div id="view"></div>
+  </main>
+ </div>
+</div>
+<dialog aria-labelledby="dialogTitle" id="modal"></dialog>
+<div id="toast" role="status"></div>
+<noscript>Enable JavaScript to sign in with Firebase.</noscript>
+<script type="module">
+// Public Firebase web identifiers. No passwords, roles or privileged credentials are bundled.
+const config={
+  apiKey:'AIzaSyDGNEWyjGBGFcyE6f_RtniOrujYF44zraA',
+  authDomain:'studyhub-campus-os.firebaseapp.com',
+  databaseURL:'https://studyhub-campus-os-default-rtdb.asia-southeast1.firebasedatabase.app',
+  projectId:'studyhub-campus-os',appId:'1:617769649902:web:537c672c46bdd3d8d595ff'
+ };
+const paths={
+ marketplace:'M4 8h16l1 13H3L4 8zm4 2V6a4 4 0 0 1 8 0v4',
+ flag:'M5 21V4c5-6 9 5 15 0v10c-6 5-10-6-15 0',
+ phone:'M6 3H3c-2 9 9 20 18 18v-5l-5-2-2 2-6-6 2-2-2-5z',
+ rides:'M3 16v-5l3-7h12l3 7v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM3 11h18M6 14h2m8 0h2M5 18v2m14-2v2',
+ shield:'M12 2 3 6v5q0 7 9 11 9-4 9-11V6zM8 11l3 3 5-5',
+ sun:'M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1M5 19l1-1M18 6l1-1',
+ dashboard:'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
+ feed:'M3 5h18v14H3zM3 10h18M7 14h4v2H7zM15 14h2m-2 2h2',
+ friends:'M15 21v-2a6 5 0 0 0-12 0v2M13 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0M16 3.5a4 4 0 0 1 0 7.2M17 14a5 5 0 0 1 4 5v2',
+ vault:'M3 5q4-2 9 1 5-3 9-1v14q-4-2-9 1-5-3-9-1zM12 6v14',
+ calendar:'M5 5h14q2 0 2 2v12q0 2-2 2H5q-2 0-2-2V7q0-2 2-2M3 10h18M8 3v4m8-4v4M8 14h1m3 0h1m3 0h1m-9 3h1m3 0h1',
+ mess:'M4 3v6q3 5 6 0V3M7 3v18M19 21V3q-5 3-4 11h4',
+ profile:'M3 5h18v14H3zM11 10a2 2 0 1 1-4 0 2 2 0 1 1 4 0M6 16q3-5 6 0M15 10h3m-3 4h3',
+ user:'M16 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0M4 21a8 7 0 0 1 16 0',
+ search:'M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 1 1 15 0M16 16l5 5',
+ trash:'M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7',
+ check:'M4 13l5 5L20 6', image:'M3 3h18v18H3zM3 17l6-6 5 5 3-3 4 4M16 8a1.5 1.5 0 1 1-3 0 1.5 1.5 0 1 1 3 0',
+ link:'M9 15l6-6m-4-1 3-3a4 4 0 0 1 6 6l-3 3M7 10l-3 3a4 4 0 0 0 6 6l3-3',
+ next:'M9 5l7 7-7 7', prev:'M15 5l-7 7 7 7',down:'M5 9l7 7 7-7',arrow:'M4 12h16m-7-7 7 7-7 7',
+ download:'M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5',upload:'M12 15V3M7 8l5-5 5 5M4 16v5h16v-5',
+ edit:'M4 16 17 3l4 4L8 20l-5 1zM14 6l4 4',shuffle:'M3 5h4l10 14h4m-4-4 4 4-4 3M3 19h4l3-4m4-6 3-4h4m-4-3 4 3-4 4',
+ cap:'M2 9l10-5 10 5-10 5zM6 11v6q6 5 12 0v-6M22 9v7',
+ chart:'M4 20v-6m6 6V8m6 12V4m5 16H2',
+ bolt:'M14 2 4 14h7l-1 8 10-12h-7z',
+ close:'M6 6l12 12M18 6 6 18',logout:'M10 4H4v16h6M9 12h12m-5-5 5 5-5 5',database:'M3 6a9 3.5 0 1 0 18 0 9 3.5 0 1 0-18 0m0 0v12a9 3.5 0 1 0 18 0V6M3 12a9 3.5 0 0 0 18 0',eye:'M2 12Q12 -3 22 12Q12 27 2 12ZM9 12a3 3 0 1 0 6 0 3 3 0 1 0-6 0',hide:'M3 3l18 18M2 12q3-4 5-5m5-2q6 0 10 7l-3 4M3 13q5 8 13 5',book:'M3 5q5-2 9 1 4-3 9-1v15q-4-2-9 0-4-2-9 0zM12 6v14'
+};
+function icon(name,size=18) {
+ return `<svg aria-hidden="true" class="icon i-${name}" viewBox="0 0 24 24" width="${size}" height="${size}" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="${name==='linkedin'?3.2:1.8}"><path d="${paths[name]}"/></svg>`;
+}
+
+'use strict';
+// All links are checked locally. Opening a link is the only time the browser visits its target.
+const SharedLinks=(()=>{
+ class LinkError extends Error {}
+ const blocked='This link is blocked. Adult sites aren’t allowed on StudyHub.';
+ const invalid='Enter a valid web address, such as github.com/username.';
+ const obscured='Use the original website link instead of a shortened or hidden destination.';
+ const adult=/porn|xvideos?|xnxx|xhamster|xnxvideos|redtube|youporn|tube8|spankbang|henta[i1]|rule34|onlyfans|fansly|manyvids|brazzers|chaturbate|stripchat|livejasmin|cam4\.com|bongacams|myfreecams|adultfriendfinder|beeg\.com|eporner|tnaflix|javhd|nhentai|literotica|sexvideos?|sextube|sexcams?|sexchat|sexstories|adultvideos|nudevista|adulttime|hardcoresex|xxxvideos|xconfessions|drtuber|erome\.com|motherless\.com|fapello|hqporner|crazyshit|redgifs\.com|(?:^|[./?&=_-])(?:xxx|nsfw|sex|adult|18plus|18\+|xxxmovies)(?:[./?&=_#-]|$)/i;
+ const shortener=/(^|\.)(bit\.ly|tinyurl\.com|t\.co|cutt\.ly|shorturl\.at|is\.gd|rb\.gy|tiny\.cc|ow\.ly|rebrand\.ly|goo\.gl|buff\.ly|bl\.ink|short\.io|lnkd\.in|urlzs\.com|v\.gd|s\.id|clck\.ru)$/i;
+ const compressed=v=>v.toLowerCase().normalize('NFKC').replace(/[\u200b-\u200f\u2060\ufeff]/g,'');
+ function inspect(url){
+  let s=compressed(url.href);
+  // Also catch nested and escaped destinations in common redirect links.
+  for(let i=0;i<4;i++){
+   const flat=s.replace(/[-_\s]/g,'');
+   if(adult.test(s)||adult.test(flat))throw new LinkError(blocked);
+   const next=s.replace(/%([0-9a-f]{2})/gi,(_,hex)=>String.fromCharCode(parseInt(hex,16)));
+   if(next===s)break;
+   s=compressed(next);
+  }
+  const host=url.hostname.replace(/\.$/,'');
+  if(/^\d+(?:\.\d+){3}$/.test(host)||shortener.test(host)&&host!=='maps.app.goo.gl')throw new LinkError(obscured);
+  if(s.includes('%25')||/(?:[?&])(?:url|next|redirect|redirect_uri|dest|target|u)=https?:\/\/(?:www\.)?(?:bit\.ly|tinyurl\.com|t\.co|is\.gd)\b/.test(s))throw new LinkError(obscured);
+ }
+ function normalise(raw){
+  let v=String(raw||'').trim();
+  if(!v)return '';
+  if(v.length>2500||/[\x00-\x20\\<>"\u007f]/.test(v))throw new LinkError(invalid);
+  if(/^\/\//.test(v))v='https:'+v;
+  if(!/^https?:\/\//i.test(v)){
+   if(/^[a-z][a-z\d+.-]*:(?!\d+(?:\/|$))/i.test(v))throw new LinkError(invalid);
+   v='https://'+v;
+  }
+  let url;
+  try{url=new URL(v)}catch{throw new LinkError(invalid)}
+  const host=url.hostname.replace(/\.$/,'');
+  if(!/^https?:$/.test(url.protocol)||url.username||url.password||!host.includes('.')||
+    !host.split('.').every(p=>/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/i.test(p)))throw new LinkError(invalid);
+  inspect(url);
+  return url.href;
+ }
+
+ return {normalise};
+})();
+const $=(sel,el=document)=>el.querySelector(sel);
+const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const string=x=>typeof x==='string'?x:'';
+const parse=x=>{try{const o=JSON.parse(x);return o&&typeof o==='object'&&!Array.isArray(o)?o:{}}catch{return {}}};
+const keyOf=(branch,year,semester)=>[branch,year,semester].join('_');
+const days=['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
+const dayNames=['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'];
+const meals=['Breakfast','Lunch','Snacks','Dinner'];
+const branches=['CSE','CSE-AI','ECE','ME','CE','CHE'];
+const kinds=['Theory','Lab','Project','Elective','Audit','Value added','Qualifying','Subject'];
+const nonCredit=k=>['Audit','Value added','Qualifying'].includes(k);
+const collections=['users','wall','marketplaceItems','rides','subjects','messMenu','foodContacts','notes'];
+const pages={
+ overview:['dashboard','Overview','Campus activity and estimated Firestore storage.'],
+ menu:['mess','Annapurna','Plan the weekly mess menu and manage nearby food contacts.'],
+ subjects:['book','Subjects','Update the courses and materials students see for their semester.'],
+ users:['friends','Users','Completed StudyHub profiles. Contact details are visible here only to the owner.'],
+ moderation:['shield','Moderation','Review marketplace listings and Campus Feed posts, including private posts.']
+};
+const meterLimit=1024*1024*1024;
+const num=n=>n.toLocaleString('en-IN');
+const fmt=n=>n>=1048576?(n/1048576).toFixed(2)+' MiB':n>=1024?(n/1024).toFixed(1)+' KiB':num(n)+' B';
+const date=x=>{const d=new Date(x?.toMillis?.()??x);return Number.isFinite(+d)?d.toLocaleDateString('en-IN',{day:'numeric',month:'short',year:'numeric',timeZone:'Asia/Kolkata'}):'Unknown date'};
+const lang=x=>String(x).trim().toLocaleLowerCase('en-IN');
+const matches=(query,...fields)=>fields.some(f=>lang(f??'').includes(lang(query)));
+const image=src=>typeof src==='string'&&/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(src)?src:'';
+const audio=src=>typeof src==='string'&&/^data:audio\/(webm|mp4|ogg|mpeg|wav|aac)(;codecs=[a-z0-9., -]+)?;base64,[A-Za-z0-9+/]+={0,2}$/i.test(src)?src:'';
+const radioTabs=(vals,key,current,labels=vals)=>`<div class="tabs box">${vals.map((v,i)=>`<button type="button" data-act="${key}" data-id="${esc(v)}" aria-pressed="${v===current}">${esc(labels[i])}</button>`).join('')}</div>`;
+function pick(label,name,options,selected){
+ return `<label>${esc(label)}<select name="${name}">${options.map(x=>`<option ${x===selected?'selected':''}>${esc(x)}</option>`).join('')}</select></label>`;
+}
+function field(label,name,value,attr=''){
+ return `<label>${esc(label)}<input name="${name}" ${attr} value="${esc(value)}"></label>`;
+}
+function btn(act,id,label,ico,cls=''){
+ return `<button type="button" class="${cls}" data-act="${act}" data-id="${esc(id)}">${ico?icon(ico,17):''}${esc(label)}</button>`;
+}
+function empty(title,sub=''){
+ return `<div class="empty">${icon('search',23)}<h3>${esc(title)}</h3>${esc(sub)}</div>`;
+}
+function avatar(d){
+ const src=image(d?.avatarDataUrl);
+ return src?`<img class="avatar" alt="" loading="lazy" src="${src}">`:`<span class="avatar">${esc(string(d?.name).trim().slice(0,1).toUpperCase()||'•')}</span>`;
+}
+function noteLink(raw){
+ let href;
+ try{href=SharedLinks.normalise(raw)}catch{return raw?'<small>Link blocked</small>':''}
+ return href?`<a href="${esc(href)}" target="_blank" rel="noopener noreferrer" class="row break">${esc(new URL(href).hostname)}${icon('external',14)}</a>`:'';
+}
+function errorMessage(e){
+ const messages={'permission-denied':'Permission denied. Check your access with the owner.','failed-precondition':'Firestore could not complete this request. Check the database configuration.',unavailable:'Offline. Reconnect and try again.','resource-exhausted':'Firebase quota reached. Check usage and try again later.','auth/too-many-requests':'Too many attempts. Please try again later.','auth/network-request-failed':'Could not reach Firebase. Check your connection.'};
+ return e instanceof InputError?e.message:messages[e?.code]||'Could not complete this request. Please try again.';
+}
+class InputError extends Error{}
+const encoder=new TextEncoder();
+function sizeOf(path,d){
+ // Count UTF-8 bytes, including the base64 strings actually stored, plus a small document overhead.
+ return encoder.encode(path).length+encoder.encode(JSON.stringify(d)).length+32;
+}
+function courses(doc){
+ const rows=Array.isArray(doc?.courses)?doc.courses:[];
+ const names=Array.isArray(doc?.names)?doc.names:rows.map(r=>r?.name);
+ const slots=new Set();
+ return names.filter(n=>string(n).trim()).map((name,i)=>{
+  const r=rows.find(x=>x?.name===name)||{};
+  let slot=/^[a-zA-Z0-9-]{1,44}$/.test(r.slot||'')?r.slot:'row'+i;
+  while(slots.has(slot))slot='r'+slot;
+  slots.add(slot);
+  const kind=kinds.includes(r.kind)?r.kind:'Subject';
+  return {slot,code:string(r.code),name,kind,pool:string(r.pool),credits:nonCredit(kind)?0:Number.isFinite(r.credits)?r.credits:null,link:string(r.link)};
+ });
+}
+function subjectDoc(term,rows){
+ const names=rows.map(r=>r.name);
+ if(names.length>120)throw new InputError('A semester can have up to 120 subjects.');
+ if(new Set(names.map(lang)).size!==names.length)throw new InputError('That subject is already in the list.');
+ return {...term,names,courses:rows,version:'creator'};
+}
+function mealList(text){
+ const pieces=text.split(/[\n,]+/).map(x=>x.trim()).filter(Boolean);
+ if(pieces.some(d=>d.length>110))throw new InputError('Use up to 110 characters per dish.');
+ return [...new Set(pieces)];
+}
+function aggregate(buckets){
+ const sizes={profiles:0,feed:0,market:0,vault:0,other:0};
+ const people=buckets.users,profiles=new Map(),posts=[];
+ let count=0,subjects=0,images=0;
+ for(const [key,map] of Object.entries(buckets)){
+  if(key==='accountDetails')continue;
+  for(const item of map.values()){
+   const {path,id,d,bytes}=item;
+   count++;
+   if(key==='wall'){
+    const user=path.split('/')[1];
+    if(id==='about')profiles.set(user,parse(d.value));
+    if(id==='count'||id==='about'){sizes.profiles+=bytes;continue}
+    posts.push({...item,user,post:parse(d.value)});sizes.feed+=bytes;
+   }else if(key==='users'){
+    sizes.profiles+=bytes;images+=string(d.avatarDataUrl).length;
+   }else if(key==='marketplaceItems'){
+    sizes.market+=bytes;images+=string(d.image).length;
+   }else if(key==='notes'){
+    const n=parse(d.value)?.file?.size;
+    sizes.vault+=bytes+(Number.isInteger(n)&&n>0&&n<=6291456?n:0);
+   }else{
+    if(key==='subjects')subjects+=courses(d).length;
+    sizes.other+=bytes;
+   }
+  }
+ }
+ const stats=[people.size,posts.length,buckets.marketplaceItems.size,buckets.rides.size,subjects];
+ const total=Object.values(sizes).reduce((x,y)=>x+y,0);
+ return {profiles,posts,stats,count,sizes,total,images};
+}
+const permittedPages=role=>role==='owner'?Object.keys(pages):role==='editor'?['menu','subjects']:[];
+const protectedRow=ref=>!/^marketplaceItems\/[^/]+$/.test(ref)&&!/^users\/[^/]+\/wall\/(?!about$|count$)[^/]+$/.test(ref);
+function digest(item){
+ // Firestore returns map fields in a stable order. Compare on the server transaction's latest read.
+ return JSON.stringify(item||null);
+}
+function resetData(){
+ return Object.fromEntries(collections.concat('accountDetails').map(k=>[k,new Map()]));
+}
+
+const gate=$('#gate'),panel=$('#workspace'),view=$('#view'),modal=$('#modal'),form=$('#credentials'),login=$('#submitLogin'),loginError=$('#loginError');
+let F,A,db,auth,userRole='',identity='',cycle=0,stops=[],ready=new Set(),data=resetData(),metrics=aggregate(data),key='',contactStop=null;
+let day=new Date().toLocaleString('en-US',{weekday:'short',timeZone:'Asia/Kolkata'});if(!days.includes(day))day='Mon';
+let term={branch:'CSE',year:1,semester:1},query='',mode='Marketplace',pageNo=0,pendingSave=false,draft=null,dialogAction=null,toastTimer;
+const chunk=16;
+const denial='Access Denied: Not an authorized admin.';
+const required=()=>userRole==='owner'?collections:['messMenu','foodContacts','subjects'];
+const active=id=>id===cycle&&!!identity&&auth.currentUser?.uid===identity;
+function toast(v){
+ clearTimeout(toastTimer);$('#toast').textContent=v;
+ toastTimer=setTimeout(()=>$('#toast').textContent='',3800);
+}
+function loginState(label,busy=false){
+ login.textContent=label;login.disabled=busy;
+ form.elements.email.disabled=busy;form.elements.password.disabled=busy;
+}
+function closeModal(){
+ if(modal.open)modal.close();
+ modal.innerHTML='';dialogAction=null;
+}
+function release(){
+ cycle++;identity=userRole=key=query='';draft=null;pageNo=0;mode='Marketplace';pendingSave=false;
+ stops.splice(0).forEach(stop=>stop());contactStop?.();contactStop=null;
+ data=resetData();metrics=aggregate(data);ready.clear();closeModal();
+ panel.hidden=true;gate.hidden=false;view.innerHTML='';$('nav').innerHTML='';
+ $('#warning').textContent=$('#role').textContent=$('#updated').textContent=$('#toast').textContent='';
+ form.reset();form.elements.password.type='password';$('#reveal').innerHTML=icon('eye');$('#reveal').setAttribute('aria-label','Show password');
+}
+async function logout(reason=''){
+ release();
+ loginError.textContent=reason;
+ loginState('Signing out…',true);
+ try{await A.signOut(auth)}
+ catch{loginError.textContent='Sign-out could not finish. Please reconnect and try again.'}
+ if(!identity)loginState('Sign in');
+}
+function watch(name,source,token){
+ return F.onSnapshot(source,{includeMetadataChanges:true},snap=>{
+  if(!active(token)||snap.metadata.fromCache||snap.metadata.hasPendingWrites||name==='accountDetails'&&key!=='users')return;
+  // Rebuild from the confirmed snapshot, including records that initially came from cache.
+  const current=new Map();
+  for(const row of snap.docs){
+   const d=row.data(),path=row.ref.path;
+   if(name==='wall'&&!/^users\/[^/]+\/wall\/[^/]+$/.test(path))continue;
+   current.set(name==='wall'?path:row.id,{id:row.id,path,d,bytes:sizeOf(path,d)});
+  }
+  data[name]=current;ready.add(name);
+  metrics=aggregate(data);
+  $('#updated').textContent='Updated '+new Date().toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit'});
+  draw(name);
+ },e=>{
+  if(!active(token))return;
+  if(e.code==='permission-denied'){void logout(denial);return}
+  ready.delete(name);
+  $('#warning').textContent=errorMessage(e)+' Reload this page to retry.';
+  draw(name);
+ });
+}
+function openSession(role,token){
+ if(!active(token))return;
+ userRole=role;key=permittedPages(role)[0];
+ form.reset();loginError.textContent='';
+ $('nav').innerHTML=permittedPages(role).map(name=>btn('nav',name,pages[name][1],pages[name][0])).join('');
+ $('#role').textContent=role==='owner'?'Owner':'Editor';
+ gate.hidden=true;panel.hidden=false;
+ draw();
+ for(const name of required()){
+  const source=name==='wall'?F.collectionGroup(db,'wall'):name==='notes'?
+   F.query(F.collection(db,'campus'),F.where('kind','==','notes')):F.collection(db,name);
+  stops.push(watch(name,source,token));
+ }
+}
+function checkAuth(user){
+ release();
+ if(!user){loginState('Sign in');return}
+ const token=cycle;identity=user.uid;
+ loginError.textContent='';loginState('Verifying access…',true);
+ if(!user.emailVerified){void logout(denial);return}
+ // The named app isolates the panel login. Never unlock from a cached role or a student badge.
+ const ref=F.doc(db,'admins',user.uid);
+ stops.push(F.onSnapshot(ref,{includeMetadataChanges:true},snap=>{
+  if(!active(token))return;
+  if(snap.metadata.fromCache||snap.metadata.hasPendingWrites){
+   if(userRole){checkAuth(user);return}
+   loginError.textContent='Waiting for Firebase to confirm access…';return;
+  }
+  const role=snap.data()?.role;
+  if(!permittedPages(role).length||userRole&&role!==userRole){void logout(denial);return}
+  if(!userRole)openSession(role,token);
+ },e=>{if(active(token))void logout(e.code==='permission-denied'?denial:errorMessage(e))}));
+}
+async function start(){
+ document.querySelectorAll('[data-icon]').forEach(el=>{el.innerHTML=icon(el.dataset.icon,el.dataset.icon==='cap'?24:18)});
+ if(!window.isSecureContext||location.protocol==='file:'){
+  loginError.textContent='Open this panel on GitHub Pages or localhost to use secure sign-in.';
+  loginState('Secure connection required',true);return;
+ }
+ try{
+  const cdn='https://www.gstatic.com/firebasejs/13.5.1/';
+  const [core,authModule,store]=await Promise.all(['app','auth','firestore'].map(x=>import(cdn+'firebase-'+x+'.js')));
+  A=authModule;F=store;
+  const app=core.initializeApp(config,'studyhub-admin');
+  auth=A.getAuth(app);db=F.getFirestore(app);
+  await A.setPersistence(auth,A.browserLocalPersistence);
+  A.onAuthStateChanged(auth,checkAuth,()=>void logout(denial));
+ }catch{
+  loginError.textContent='Could not start Firebase. Check your connection and allow site storage.';
+  loginState('Retry connection');login.dataset.retry='yes';
+ }
+}
+form.addEventListener('submit',async e=>{
+ e.preventDefault();
+ if(login.disabled)return;
+ if(login.dataset.retry){location.reload();return}
+ const {email,password}=form.elements;
+ const address=email.value.trim(),secret=password.value;
+ password.value='';loginError.textContent='';loginState('Signing in…',true);
+ try{await A.signInWithEmailAndPassword(auth,address,secret)}
+ catch(err){
+  loginError.textContent=['auth/network-request-failed','auth/too-many-requests'].includes(err.code)?errorMessage(err):'Could not sign in. Check your email and password.';
+  loginState('Sign in');password.focus();
+ }
+});
+login.addEventListener('click',e=>{if(login.dataset.retry){e.preventDefault();location.reload()}});
+$('#reveal').onclick=e=>{
+ const input=form.elements.password,show=input.type==='password';
+ input.type=show?'text':'password';e.currentTarget.innerHTML=icon(show?'hide':'eye');
+ e.currentTarget.setAttribute('aria-label',show?'Hide password':'Show password');
+};
+$('#logout').onclick=()=>void logout();
+window.addEventListener('offline',()=>{if(userRole)checkAuth(auth.currentUser)});
+window.addEventListener('pageshow',e=>{if(e.persisted&&auth)checkAuth(auth.currentUser)});
+window.addEventListener('pagehide',e=>{if(e.persisted)release()});
+function toPage(next){
+ if(!permittedPages(userRole).includes(next)||key===next||pendingSave)return;
+ if(!leaveDraft())return;
+ key=next;pageNo=0;query='';
+ if(key==='users'){
+  if(!contactStop)contactStop=watch('accountDetails',F.collection(db,'accountDetails'),cycle);
+ }else if(contactStop){
+  contactStop();contactStop=null;ready.delete('accountDetails');data.accountDetails.clear();
+ }
+ view.innerHTML='';draw();window.scrollTo(0,0);
+}
+function draw(changed=''){
+ if(!userRole||!permittedPages(userRole).includes(key))return;
+ const all=required().every(name=>ready.has(name));
+ $('#status').className='pill '+(all?'live':'pending');
+ $('#status').textContent=all?'Live':'Syncing';
+ $('#page').textContent=key==='moderation'?'Marketplace & Feed':pages[key][1];
+ $('#intro').textContent=pages[key][2];
+ document.querySelectorAll('nav button').forEach(b=>b.setAttribute('aria-current',b.dataset.id===key?'page':'false'));
+ const deps={overview:collections,menu:['messMenu','foodContacts'],subjects:['subjects'],users:['users','wall','accountDetails'],moderation:['wall','users','marketplaceItems']}[key];
+ if(changed&&!deps.includes(changed))return;
+ if(!deps.every(n=>ready.has(n))){view.innerHTML='<div class="card muted" role="status">Loading from Firebase…</div>';return}
+ if(key==='overview')view.innerHTML=overview();
+ if(key==='subjects')view.innerHTML=subjectView();
+ if(key==='menu'){
+  if(!$('#dayEditor')||!draft||!draft.dirty){view.innerHTML=menuView()}
+  else if(changed==='messMenu'&&draft.before!==digest(data.messMenu.get(day)?.d)){
+   $('#dayWarning').textContent='The menu has changed elsewhere. Reload this day before saving.';
+  }
+  $('#contacts').innerHTML=contactView();
+ }
+ if(key==='users'||key==='moderation'){
+  if(!$('#results'))view.innerHTML=listingShell();
+  showRows();
+ }
+}
+
+function overview(){
+ const labels=['Users','Feed posts','Market items','Ride posts','Subjects'];
+ const icons=['friends','feed','marketplace','rides','book'];
+ const colors=['#87b6ff','#b89bff','#64ddba','#ffba7e','#89d8ff'];
+ const stats=metrics.stats.map((n,i)=>`<div class="card stat"><span class="tile" style="--c:${colors[i]}">${icon(icons[i],21)}</span>
+   <div><strong>${num(n)}</strong><small>${labels[i]}</small></div></div>`).join('');
+ const ratio=100*metrics.total/meterLimit;
+ const sizeLabels=['Profiles & avatars','Feed & attachments','Marketplace','Study materials','Other monitored data'];
+ const legend=Object.values(metrics.sizes).map((bytes,i)=>`<div class="data-row"><span><i class="dot" style="--c:${colors[i]}"></i>${sizeLabels[i]}</span><strong>${fmt(bytes)}</strong></div>`).join('');
+ return `<section class="stats" aria-label="Live campus totals">${stats}</section>
+ <div class="metrics">
+  <section class="card storage stack"><div class="between"><h2>Firestore storage</h2><span class="pill">Estimate</span></div>
+   <div class="stack tight">
+    <div class="between"><div class="amount"><b>${fmt(metrics.total)}</b><small>of 1 GiB</small></div><strong>${ratio>0&&ratio<.01?'&lt;0.01':ratio.toFixed(2)}%</strong></div>
+    <div class="meter" role="progressbar" aria-label="Estimated storage used" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.min(100,ratio).toFixed(3)}"><i class="${ratio>=80?'hot':''}" style="width:${Math.min(100,ratio)}%"></i></div>
+   </div>
+   <div class="stack tight">${legend}</div>
+   <small>Avatars and marketplace photos account for ${fmt(metrics.images)} of this estimate.</small>
+  </section>
+  <section class="card stack"><div class="between"><h2>Daily allowances</h2><span class="pill">Spark</span></div>
+   <div class="quota">${[['Document reads','50,000'],['Document writes','20,000'],['Document deletes','20,000']].map(([name,n])=>`<div class="data-row"><span>${name}</span><strong>${n}</strong></div>`).join('')}</div>
+   <small>These are the free daily limits. Check actual activity and remaining capacity in Firebase Console.</small>
+   <div class="stack tight"><a class="btn primary" href="https://console.firebase.google.com/project/studyhub-campus-os/usage" target="_blank" rel="noopener noreferrer">Usage &amp; billing ${icon('external',16)}</a>
+   <a class="btn" href="https://console.firebase.google.com/project/studyhub-campus-os/firestore/databases/-default-/usage" target="_blank" rel="noopener noreferrer">Firestore usage ${icon('external',16)}</a></div>
+  </section>
+ </div>
+ <details class="card"><summary>What’s counted?</summary>
+ <p class="hint">Users have a StudyHub profile. Post totals include private posts and exclude profiles and friend counts. Subjects count course entries across ${num(data.subjects.size)} semester records, including repeated courses.</p>
+ <p class="hint">Storage uses the approximate encoded size of ${num(metrics.count)} loaded documents and reported Vault file sizes. Indexes, account contacts, private conversations, other campus records and Realtime Database are excluded. Opening this panel uses Firestore reads.</p></details>`;
+}
+function menuView(){
+ const doc=data.messMenu.get(day)?.d;
+ draft={before:digest(doc),dirty:false};
+ return `<form id="dayEditor" class="card stack">
+  <div class="between wrap"><h2>Mess menu</h2><span class="pill">${dayNames[days.indexOf(day)]}</span></div>
+  ${radioTabs(days,'day',day)}
+  ${doc?'':'<p class="strip">No saved menu for this day. Saving will publish it to students.</p>'}
+  <small>Enter one dish per line or separate dishes with commas. Remove a dish to take it off the menu.</small>
+  <div class="grid">${meals.map(m=>`<label>${m}<textarea name="${m}" maxlength="550" rows="4" placeholder="Add dishes…">${esc(Array.isArray(doc?.[m])?doc[m].filter(v=>typeof v==='string').join('\n'):'')}</textarea></label>`).join('')}</div>
+  <div id="dayWarning" class="error" role="alert"></div>
+  <div class="actions">${btn('discard','','Reload day','', 'quiet')}<button class="primary" type="submit">${icon('check')}Save Changes</button></div>
+ </form><section id="contacts" class="card stack"></section>`;
+}
+function contactView(){
+ const rows=[...data.foodContacts.values()].sort((a,b)=>string(a.d.name).localeCompare(string(b.d.name)));
+ return `<div class="between wrap"><h2>Nearby food &amp; restaurant numbers</h2>${btn('addContact','','Add restaurant','plus')}</div>
+ <div class="list">${rows.map(({id,d})=>`<article class="between"><div class="grow">
+   <h3>${esc(d.name)}</h3><small>${esc([d.category,d.location].filter(Boolean).join(' · '))}</small>
+   <div>${/^[6-9]\d{9}$/.test(d.number)?`<a href="tel:+91${esc(d.number)}">+91 ${esc(d.number)}</a>`:'No number'}</div></div>
+   <div class="row">${btn('editContact',id,'Edit','edit')}${btn('deleteContact',id,'Delete','trash','danger')}</div>
+  </article>`).join('')||empty('No food contacts yet')}</div>`;
+}
+const termId=()=>keyOf(term.branch,term.year,term.semester);
+function subjectView(){
+ const rows=courses(data.subjects.get(termId())?.d);
+ return `<section class="card stack">
+  <div class="grid three">${pick('Branch','branch',branches,term.branch)}${pick('Year','year',[1,2,3,4],term.year)}${pick('Semester','semester',[term.year*2-1,term.year*2],term.semester)}</div>
+  <div class="between wrap"><h2>${rows.length} ${rows.length===1?'subject':'subjects'}</h2>${btn('addSubject','','Add subject','plus','primary')}</div>
+  <div class="list">${rows.map(r=>`<article class="between">
+   <div class="grow stack tight"><div><span class="coursecode">${esc(r.code||r.kind)}</span><h3>${esc(r.name)}</h3>
+    <small>${esc(r.kind)} · ${r.credits===null?'Credits pending':r.credits+' credits'}${r.pool?' · '+esc(r.pool)+' choices':''}</small></div>${noteLink(r.link)}</div>
+   <div class="row">${btn('editSubject',r.slot,'Edit','edit')}${btn('deleteSubject',r.slot,'Delete','trash','danger')}</div></article>`).join('')||empty('No saved subjects','Add the first course for this semester.')}</div>
+ </section>`;
+}
+function listingShell(){
+ const people=key==='users';
+ return `<div class="between wrap">${people?'':radioTabs(['Marketplace','Campus Feed'],'mode',mode)}
+  <div class="search">${icon('search')}<input type="search" aria-label="Search ${people?'users':'content'}" maxlength="150" placeholder="${people?'Name, email, phone or branch':'Search content or author'}" value="${esc(query)}"></div></div>
+  <section class="card stack" id="results"></section>`;
+}
+function userRows(){
+ return [...data.users.values()].map(({id,d})=>{
+  const p=metrics.profiles.get(id)||{},info=data.accountDetails.get(id)?.d||{};
+  return {id,d,branch:string(p.branch),year:p.year,email:string(info.email),phone:string(info.phone)};
+ }).filter(r=>matches(query,r.d.name,r.email,r.phone,r.branch,r.year,'Year '+r.year,r.id,r.d.isCreator?'Creator':''))
+ .sort((a,b)=>string(a.d.name).localeCompare(string(b.d.name)));
+}
+function userTable(rows){
+ return `<table><thead><tr><th>Student</th><th>Account contact</th><th>Programme</th></tr></thead><tbody>
+  ${rows.map(({id,d,email,phone,year,branch})=>`<tr>
+   <td><div class="row">${avatar(d)}<div class="account"><strong>${esc(d.name)}</strong>
+    ${d.isCreator===true?`<span class="pill">${icon('check',13)} Creator</span>`:''}
+    <small>${d.isPrivate?'Private':'Public'}</small></div></div></td>
+   <td><div class="account">${email?esc(email):'<small>Email pending next sign-in</small>'}<small>${phone?'+91 '+esc(phone):'No linked number'}</small></div></td>
+   <td>${esc(branch||'No branch')}<div><small>${year?'Year '+esc(year):'Year pending'}</small></div></td></tr>`).join('')}
+ </tbody></table>`;
+}
+const person=id=>data.users.get(id)?.d?.name||'Former student';
+function moderationRows(){
+ const listings=mode==='Marketplace';
+ if(listings)return [...data.marketplaceItems.values()].filter(({d})=>matches(query,d.title,d.category,d.description,d.status,person(d.sellerUid)))
+ .sort((a,b)=>(b.d.createdAt?.toMillis?.()||0)-(a.d.createdAt?.toMillis?.()||0));
+ return metrics.posts.filter(({user,post})=>matches(query,person(user),post.body,post.tag,post.link)).sort((a,b)=>(+b.post.time||0)-(+a.post.time||0));
+}
+function review(r){
+ const market=mode==='Marketplace',d=market?r.d:r.post,author=market?d.sellerUid:r.user;
+ const src=image(d.image),sound=market?'':audio(d.audio);
+ const badge=market?d.status:data.users.get(author)?.d?.isPrivate?'Private':'Public';
+ return `<article class="stack tight"><div class="between wrap">
+  <div class="row">${avatar(data.users.get(author)?.d)}<div class="grow"><strong>${esc(person(author))}</strong>
+  <div><small>${date(market?d.createdAt:d.time)} · ${esc(market?d.category:d.tag||'Post')}</small></div></div></div>
+  <span class="pill">${esc(badge)}</span></div>
+  <div class="row">${market&&src?`<img class="thumb" alt="Listing" src="${src}" loading="lazy">`:''}<div class="grow">
+  ${market?`<h3>${esc(d.title)} · ₹${num(Number(d.price)||0)}</h3>`:''}
+  <p class="description">${esc(market?d.description:d.body)}</p></div></div>
+  ${!market&&src?`<img class="post-img" loading="lazy" alt="Post" src="${src}">`:''}
+  ${sound?`<audio preload="none" controls src="${sound}"></audio>`:''}
+  <div class="between wrap"><div class="grow">${market?'':noteLink(d.link)}</div>
+  ${btn('moderate',r.path,market?'Delete listing':'Delete post','trash','danger')}</div></article>`;
+}
+function showRows(){
+ const people=key==='users',all=people?userRows():moderationRows();
+ const max=Math.max(1,Math.ceil(all.length/chunk));
+ pageNo=Math.min(max-1,Math.max(0,pageNo));
+ const rows=all.slice(chunk*pageNo,chunk*(pageNo+1));
+ $('#results').innerHTML=`<div class="between"><h2>${people?'Students':mode}</h2><span class="pill">${num(all.length)} total</span></div>
+ ${!all.length?empty(query?'No matches':'Nothing here yet',query?'Try a different search.':''):people?userTable(rows):`<div class="list">${rows.map(review).join('')}</div>`}
+ ${max>1?`<div class="between">${pageNo?btn('move','-1','Previous','prev'):'<span></span>'}<small>Page ${pageNo+1} of ${max}</small>${pageNo<max-1?btn('move','1','Next','next'):'<span></span>'}</div>`:''}`;
+}
+
+function leaveDraft(){
+ if(draft?.dirty&&!confirm('Discard your unsaved menu changes?'))return false;
+ draft=null;return true;
+}
+function dialog(title,fields,label,apply,danger=false){
+ dialogAction=apply;
+ modal.innerHTML=`<form id="changes" class="stack">
+   <div class="between"><h2 id="dialogTitle">${esc(title)}</h2><button type="button" aria-label="Close" data-act="cancel" class="quiet iconbtn">${icon('close')}</button></div>
+   ${fields}<div class="error" id="modalError" role="alert"></div>
+   <div class="actions">${btn('cancel','','Cancel')}<button type="submit" class="${danger?'danger':'primary'}">${esc(label)}</button></div>
+ </form>`;
+ modal.showModal();
+ $('input,select,[data-act=cancel]:not(.iconbtn)',modal)?.focus();
+}
+async function change(path,before,next){
+ const token=cycle;
+ if(!active(token)||!userRole)throw new InputError(denial);
+ if(!navigator.onLine)throw new InputError('Reconnect to Firebase to save changes.');
+ const ref=F.doc(db,path);
+ await F.runTransaction(db,async t=>{
+  const current=await t.get(ref);
+  if(!active(token))throw new InputError('Your session has changed. Please sign in again.');
+  if(digest(current.data())!==before)throw new InputError('This record changed elsewhere. Close the editor and reopen it to see the latest version.');
+  if(next===null)t.delete(ref);else t.set(ref,next);
+ });
+}
+function contactEditor(id){
+ const item=data.foodContacts.get(id);
+ if(id&&!item)return toast('This restaurant has already been removed.');
+ const d=item?.d||{};
+ const path=item?.path||F.doc(F.collection(db,'foodContacts')).path;
+ dialog(id?'Edit restaurant':'Add restaurant',field('Restaurant name','name',d.name,'required maxlength="75"')+
+  field('Category','category',d.category,'maxlength="60" placeholder="Café, dhaba, delivery…"')+
+  field('Phone number · India (+91)','number',d.number,'required type="tel" minlength="10" maxlength="10" pattern="[6-9][0-9]{9}" placeholder="10-digit mobile number"')+
+  field('Area or landmark (optional)','location',d.location,'maxlength="120"')+
+  '<small>Only publish a contact number intended for students to call.</small>','Save restaurant',async fields=>{
+   if(!fields.name||!/^[6-9]\d{9}$/.test(fields.number))throw new InputError('Enter a name and a valid Indian mobile number.');
+   await change(path,digest(item?.d),{name:fields.name,category:fields.category,number:fields.number,location:fields.location});
+   return 'Restaurant saved.';
+  });
+}
+function subjectEditor(slot,remove=false){
+ const id=termId(),doc=data.subjects.get(id)?.d;
+ const rows=courses(doc),r=rows.find(c=>c.slot===slot),group={...term};
+ if(slot&&!r)return toast('This subject has already been removed.');
+ const old=r||{name:'',kind:'Theory',slot:'c'+Date.now().toString(36),pool:''};
+ const label=`${group.branch} · Year ${group.year} · Semester ${group.semester}`;
+ const save=next=>change('subjects/'+id,digest(doc),subjectDoc(group,next));
+ if(remove){
+  dialog('Delete subject?',`<p>${esc(old.name)}</p><small>${esc(label)} · This removes the course from the shared syllabus. Students’ saved grade records stay in their accounts.</small>`,
+  'Delete subject',async()=>{await save(rows.filter(x=>x.slot!==slot));return 'Subject removed.'},true);
+  return;
+ }
+ dialog(r?'Edit subject':'Add subject',`<p class="strip">${esc(label)}</p>
+  ${field('Subject name','name',old.name,'required maxlength="80"')}
+  <div class="grid">${field('Code','code',old.code,'maxlength="18" placeholder="CS301"')}
+  ${field('Credits','credits',old.credits??'','type="number" step=".5" min="0" max="100" placeholder="Pending"')}</div>
+  ${pick('Type','kind',kinds,old.kind)}
+  ${field('Notes / PYQ link (optional)','link',old.link,'inputmode="url" maxlength="1500" placeholder="https://…"')}
+  <small>Leave unknown credits blank. Audit, qualifying and value-added courses have zero credits.</small>`,
+ 'Save subject',async fields=>{
+  if(!fields.name)throw new InputError('Enter a subject name.');
+  let link;try{link=SharedLinks.normalise(fields.link)}catch(e){throw new InputError(e.message)}
+  const kind=fields.kind,credits=nonCredit(kind)?0:fields.credits===''?null:Number(fields.credits);
+  const row={...old,name:fields.name,kind,code:fields.code,credits,link,
+    pool:kind==='Value added'?'Value':kind==='Elective'&&old.pool!=='Value'?old.pool:''};
+  await save(r?rows.map(c=>c.slot===slot?row:c):[...rows,row]);
+  return 'Semester updated.';
+ });
+ const select=$('[name="kind"]',modal),pts=$('[name="credits"]',modal);
+ const adjust=()=>{pts.disabled=nonCredit(select.value);if(pts.disabled)pts.value='0'};
+ select.onchange=adjust;adjust();
+}
+function confirmDelete(type,id){
+ const contact=type==='deleteContact',listing=!contact&&id.startsWith('marketplaceItems/');
+ if(!contact&&(userRole!=='owner'||protectedRow(id)))return;
+ const item=contact?data.foodContacts.get(id):listing?data.marketplaceItems.get(id.split('/')[1]):data.wall.get(id);
+ if(!item)return toast('This record is no longer available.');
+ const name=contact?'restaurant':listing?'listing':'post';
+ const label=contact?item.d.name:listing?item.d.title:string(parse(item.d.value).body).slice(0,180)||'Media post by '+person(id.split('/')[1]);
+ dialog('Delete '+name+'?',`<p class="break">${esc(label)}</p><p class="hint">This will remove the ${name} from StudyHub for everyone. This action cannot be undone.</p>`,'Delete '+name,async()=>{
+  await change(item.path,digest(item.d),null);return 'Removed from StudyHub.';
+ },true);
+}
+async function saveDay(fields){
+ const updates=Object.fromEntries(meals.map(m=>[m,mealList(fields[m])]));
+ if(meals.some(m=>!updates[m].length))throw new InputError('Keep at least one dish in each meal.');
+ const current=day;
+ await change('messMenu/'+current,draft.before,updates);
+ return dayNames[days.indexOf(current)]+' menu published.';
+}
+async function submitChange(e){
+ e.preventDefault();
+ const el=e.target,dayForm=el.id==='dayEditor',apply=dayForm?saveDay:dialogAction;
+ if(!apply||pendingSave||!userRole)return;
+ const fields=Object.fromEntries([...new FormData(el)].map(([k,v])=>[k,v.trim()]));
+ const token=cycle,err=$(dayForm?'#dayWarning':'#modalError');
+ err.textContent='';pendingSave=true;
+ const controls=[...el.elements].filter(c=>!c.disabled);
+ controls.forEach(c=>c.disabled=true);
+ try{
+  const label=await apply(fields);
+  if(!active(token))return;
+  if(dayForm){draft=null;draw()}else closeModal();
+  toast(label);
+ }catch(error){if(active(token))err.textContent=errorMessage(error)}
+ finally{if(token===cycle){pendingSave=false;controls.forEach(c=>c.disabled=false)}}
+}
+view.addEventListener('submit',submitChange);
+modal.addEventListener('submit',submitChange);
+modal.addEventListener('cancel',e=>{e.preventDefault();if(!pendingSave)closeModal()});
+modal.addEventListener('click',e=>{if(e.target.closest('[data-act=cancel]')&&!pendingSave)closeModal()});
+panel.addEventListener('click',e=>{
+ const b=e.target.closest('[data-act]');
+ if(!b||!userRole||pendingSave)return;
+ const {act,id}=b.dataset;
+ switch(act){
+  case 'nav':toPage(id);break;
+  case 'day':if(day!==id&&leaveDraft()){day=id;draw()}break;
+  case 'discard':if(leaveDraft())draw();break;
+  case 'addContact':contactEditor('');break;
+  case 'editContact':contactEditor(id);break;
+  case 'deleteContact':case 'moderate':confirmDelete(act,id);break;
+  case 'addSubject':subjectEditor('');break;
+  case 'editSubject':case 'deleteSubject':subjectEditor(id,act==='deleteSubject');break;
+  case 'mode':mode=id;query='';pageNo=0;view.innerHTML=listingShell();showRows();break;
+  case 'move':pageNo+=Number(id);showRows();window.scrollTo(0,0);break;
+ }
+});
+view.addEventListener('input',e=>{
+ if(e.target.type==='search'){query=e.target.value;pageNo=0;showRows()}
+ if(e.target.closest('#dayEditor')&&draft)draft.dirty=true;
+});
+view.addEventListener('change',e=>{
+ if(key!=='subjects')return;
+ const {name,value}=e.target;
+ if(name==='branch')term.branch=value;
+ if(name==='year'){term.year=+value;term.semester=term.year*2-1}
+ if(name==='semester')term.semester=+value;
+ draw();
+});
+window.addEventListener('beforeunload',e=>{
+ if(draft?.dirty||pendingSave){e.preventDefault();e.returnValue=true}
+});
+void start();
+</script>
+</body>
+</html>

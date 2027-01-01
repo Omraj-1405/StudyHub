@@ -14,6 +14,17 @@ service cloud.firestore {
       return verified() && exists(person(uid()))
         && get(person(uid())).data.get('isCreator',false) == true;
     }
+    // Only the Firebase console can grant or revoke these roles. A founder badge is not an admin login.
+    function roleIn(roles) {
+      let path = /databases/$(database)/documents/admins/$(request.auth.uid);
+      return exists(path) && get(path).data.role in roles;
+    }
+    function owner() { return verified() && roleIn(['owner']); }
+    function editor() { return verified() && roleIn(['owner','editor']); }
+    match /admins/{id} {
+      allow get: if own(id);
+      allow list, write: if false;
+    }
     function recent() {
       return verified() && request.auth.token.auth_time * 1000 > request.time.toMillis() - 300000;
     }
@@ -46,16 +57,25 @@ service cloud.firestore {
       allow delete: if recent() && resource.data.uid == uid() && !existsAfter(info(uid())) && !existsAfter(person(uid()));
     }
     match /accountDetails/{id} {
-      allow get: if verified() && own(id);
-      allow create: if verified() && own(id) && request.resource.data.keys().hasOnly(['phone'])
+      function ownEmail() {
+        return request.resource.data.email == request.auth.token.email
+          && text(request.resource.data.email,320);
+      }
+      allow get: if (verified() && own(id)) || owner();
+      allow list: if owner();
+      // Older student clients still send just the phone on first sign-in.
+      allow create: if verified() && own(id) && request.resource.data.keys().hasOnly(['phone','email'])
+        && (!('email' in request.resource.data) || ownEmail())
         && number(request.resource.data.phone) && existsAfter(lock(request.resource.data.phone))
         && getAfter(lock(request.resource.data.phone)).data.uid == id && existsAfter(person(id));
+      allow update: if verified() && own(id)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['email']) && ownEmail();
       allow delete: if recent() && own(id) && !existsAfter(lock(resource.data.phone)) && !existsAfter(person(id));
     }
     // Creator status is set only through the privileged Firebase console.
     match /users/{id} {
-      allow get: if verified() && (own(id) || member());
-      allow list: if member();
+      allow get: if (verified() && (own(id) || member())) || owner();
+      allow list: if member() || owner();
       allow create: if verified() && own(id) && existsAfter(info(id)) && userData(request.resource.data)
         && request.resource.data.isCreator == false;
       allow update: if verified() && own(id) && existsAfter(info(id)) && userData(request.resource.data)
@@ -65,8 +85,13 @@ service cloud.firestore {
         allow read: if visible(id);
         allow create, update: if member() && own(id) && request.resource.data.keys().hasOnly(['value'])
           && text(request.resource.data.value,950000) && shareable(request.resource.data.value);
-        allow delete: if member() && own(id);
+        allow delete: if (member() && own(id))
+          || (!(post in ['about','count']) && owner());
       }
+    }
+    // All feed posts are in users/{uid}/wall. Profile and friend-count records stay read-only to moderators.
+    match /{parent=**}/wall/{postId} {
+      allow read: if owner();
     }
     match /friendships/{key} {
       function involved() { return resource.data.from == uid() || resource.data.to == uid(); }
@@ -90,7 +115,7 @@ service cloud.firestore {
           && ((d.kind == 'poll' && d.id == 'vote' && d.value in [0,1,2])
           || (d.kind != 'poll' && text(d.value,950000) && shareable(d.value)));
       }
-      allow read: if member();
+      allow read: if member() || (resource.data.kind == 'notes' && owner());
       allow create: if member() && valid(request.resource.data);
       allow update: if member() && resource.data.uid == uid() && valid(request.resource.data);
       // This exception applies only to study materials. It grants no permission to edit another student's work.
@@ -111,16 +136,30 @@ service cloud.firestore {
       }
     }
     match /subjects/{key} {
-      allow read: if member() || creator();
-      allow create, update, delete: if creator();
+      allow read: if member() || editor();
+      allow create, update: if editor() && key.matches('^(CSE|CSE-AI|ECE|ME|CE|CHE)_[1-4]_[1-8]$')
+        && request.resource.data.names is list && request.resource.data.names.size() <= 120;
+      allow delete: if editor();
     }
     match /messMenu/{day} {
-      allow read: if member() || creator();
-      allow create, update, delete: if creator() && day in ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
+      function validMenu(d) {
+        return d.keys().hasOnly(['Breakfast','Lunch','Snacks','Dinner'])
+          && d.Breakfast is list && d.Lunch is list && d.Snacks is list && d.Dinner is list;
+      }
+      allow read: if member() || editor();
+      allow create, update: if editor() && day in ['Mon','Tue','Wed','Thu','Fri','Sat','Sun']
+        && validMenu(request.resource.data);
+      allow delete: if editor();
     }
     match /foodContacts/{place} {
-      allow read: if member() || creator();
-      allow create, update, delete: if creator();
+      function validContact(d) {
+        return d.keys().hasOnly(['name','number','category','location'])
+          && number(d.number) && text(d.name,75) && d.name.size() > 0
+          && text(d.get('location',''),120) && text(d.get('category',''),60);
+      }
+      allow read: if member() || editor();
+      allow create, update: if editor() && validContact(request.resource.data);
+      allow delete: if editor();
     }
     match /rides/{ride} {
       function validRide(d) {
@@ -129,7 +168,7 @@ service cloud.firestore {
           && d.departure is int && d.seats is int && d.seats >= 1 && d.seats <= 12
           && text(d.note,400) && shareable(d.note) && shareable(d.destination) && d.status in ['Open','Full','Completed'];
       }
-      allow read: if member();
+      allow read: if member() || owner();
       allow create: if member() && validRide(request.resource.data)
         && request.resource.data.status == 'Open' && request.resource.data.departure > request.time.toMillis();
       allow update: if member() && resource.data.host == uid() && validRide(request.resource.data)
@@ -170,16 +209,16 @@ service cloud.firestore {
           && listing(d);
       }
       function moderation(d) {
-        return creator() && d.diff(resource.data).affectedKeys().hasOnly(['status','phone']) && d.phone == ''
+        return owner() && d.diff(resource.data).affectedKeys().hasOnly(['status','phone']) && d.phone == ''
           && ((resource.data.status == 'Available' && d.status == 'Flagged')
           || (resource.data.status == 'Flagged' && d.status == 'Available'));
       }
-      allow read: if member() && (resource.data.status == 'Available' || resource.data.sellerUid == uid() || creator());
+      allow read: if owner() || (member() && (resource.data.status == 'Available' || resource.data.sellerUid == uid()));
       allow create: if member() && itemId.matches('^[a-zA-Z0-9_-]{1,150}$')
         && request.resource.data.sellerUid == uid() && request.resource.data.status == 'Available'
         && request.resource.data.createdAt == request.time && listing(request.resource.data);
       allow update: if member() && (sellerChange(request.resource.data) || moderation(request.resource.data));
-      allow delete: if member() && (resource.data.sellerUid == uid() || creator());
+      allow delete: if (member() && resource.data.sellerUid == uid()) || owner();
     }
 
     // A buyer starts a private conversation. Even a moderator cannot read someone else's inbox.

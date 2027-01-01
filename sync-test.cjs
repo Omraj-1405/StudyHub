@@ -176,6 +176,11 @@ const flush=()=>new Promise(resolve=>setImmediate(resolve));
  check(!b.run('me().isCreator')&&!b.run("Campus.settings().includes('Creator panel')"),'Ordinary student has no editor');
  check(documents.get('phoneIndex/'+numberFor('bob')).uid==='bob','Mobile locked to correct UID');
  check(a.state().people.length===2&&b.state().people.length===2,'Directory sync');
+ check(documents.get('accountDetails/bob').email===b.user.email&&!documents.get('users/bob').email,'Verified email stays outside the student directory');
+ check(!JSON.parse(documents.get('users/bob/wall/about').value).email,'Contact email is not shared on the wall');
+ delete documents.get('accountDetails/bob').email;
+ await b.run(`CampusStore.prepare(${JSON.stringify({uid:'bob',email:b.user.email,emailVerified:true})},async()=>null)`);
+ check(documents.get('accountDetails/bob').email===b.user.email&&documents.get('accountDetails/bob').phone===numberFor('bob'),'Older account fills the verified email without changing the phone');
  // Two separate clients exercise the real app's listeners and UI against the test store.
  const subCount=fireWatch.size;
  for(const c of [a,b])c.run("current='marketplace';draw()");
@@ -220,7 +225,8 @@ const flush=()=>new Promise(resolve=>setImmediate(resolve));
  }
  a.run(`me().roll="PRIVATE";me().saved.push('book');me().courses.push({id:'course',name:'CS',credits:4,grade:8,attended:9,total:10});save()`);
  await flush();
- check(!/PRIVATE|@example|credits|book"/.test(JSON.stringify([...documents].filter(([path])=>!path.startsWith('subjects/')))),'Private data excluded');
+ check(!/PRIVATE|credits|book"/.test(JSON.stringify([...documents].filter(([path])=>!path.startsWith('subjects/')))),'Personal study records excluded');
+ check(!/@example/.test(JSON.stringify([...documents].filter(([path])=>!path.startsWith('accountDetails/')))),'Contact email never appears outside protected account details');
  check(b.run("who('alice').roll===''&&who('alice').courses.length===0"),'Private workspace is separate');
  a.submit('post',{tag:'Update',body:'Let’s study',audio:'data:audio/webm;codecs=opus;base64,QQ==',upload:'data:image/jpeg;base64,QQ=='});
  await flush();

@@ -33,10 +33,10 @@ const Campus=(()=>{
    <div class="tabs">${themes.map(t=>btn('campus','theme:'+t,t,t===mode()?'selected':'','',`aria-pressed="${t===mode()}"`)).join('')}</div>
    <small>System follows this device’s colour scheme.</small>
    <div class="between wrap"><h3>Account visibility</h3>${btn('campus','privacy',u.isPrivate?'Private':'Public','secondary','','role="switch" aria-label="Private account" aria-checked="'+!!u.isPrivate+'"')}</div>
-   <small>${u.isPrivate?'Only accepted friends can see your full profile and feed posts.':'All members can see your profile and feed posts.'} Your directory name, avatar, forum activity and campus listings are visible to members.</small>
+   <small>${u.isPrivate?'Among students, only accepted friends can see your full profile and posts.':'All members can see your profile and feed posts.'} Your directory name, avatar, forum activity and campus listings are visible to members. The owner can review profiles and posts for moderation and see your account email and phone.</small>
    </section>${creator()?`<section class="panel block stack">${heading('Creator panel',badge(u))}
    ${catalog()}${edit('subjects','Add/Edit Subject')}${edit('menu:'+days[ui.day],'Edit Annapurna menu')}${edit('food','Add restaurant')}
-   <small>Manage individual phone listings in Annapurna.</small></section>`:''}`;
+   <small>Manage individual phone listings in Annapurna.</small><a class="secondary" target="_blank" rel="noopener noreferrer" href="https://omraj-1405.github.io/StudyHub/admin.html">Open StudyHub Admin ${icon('external',15)}</a></section>`:''}`;
  }
 
  // Starter subjects and sample menus remain available offline. The published
@@ -118,12 +118,12 @@ const Campus=(()=>{
   const day=days[ui.day],d=record('messMenu',day);
   const sample=meals.every(k=>String(d[k])===String(fallback.messMenu[day][k]));
   return `${heading(day+' · Annapurna',edit('menu:'+day,'Edit menu')||tag(sample?'Sample menu':'Campus menu','slate'))}
-   ${meals.map((key,i)=>`<div class="meal"><span class="tile ${['gold','blue','purple','green'][i]}">${icon('mess')}</span><div><small>${key}</small><h3>${esc(d[key].join(' · '))}</h3></div></div>`).join('')}`;
+   ${meals.map((key,i)=>`<div class="meal"><span class="tile ${['gold','blue','purple','green'][i]}">${icon('mess')}</span><div><small>${key}</small><h3>${esc((Array.isArray(d[key])&&d[key].join(' · '))||'Not announced')}</h3></div></div>`).join('')}`;
  }
  function food(){
   return `<details class="panel block directory-food" ${ui.foodOpen?'open':''}><summary>Nearby Food &amp; Restaurant Numbers</summary>
    <div class="stack"><small>Public business listings. Call to confirm hours and campus delivery.</small>
-   ${records('foodContacts').map(p=>`<div class="between wrap contact"><div><h3>${esc(p.name)}</h3><small>${esc(p.location)}</small></div>
+   ${records('foodContacts').map(p=>`<div class="between wrap contact"><div><h3>${esc(p.name)}</h3><small>${esc([p.category,p.location].filter(Boolean).join(' · '))}</small></div>
    <div class="row wrap">${/^[6-9]\d{9}$/.test(p.number)?`<a class="secondary" href="tel:+91${esc(p.number)}">+91 ${esc(p.number.slice(0,5))} ${esc(p.number.slice(5))}</a>`:''}
    ${edit('food:'+p.key,'Edit')}${creator()?button('edit:delete:'+p.key,'Remove','text-btn'):''}</div></div>`).join('')||blank('No listings yet')}
    ${edit('food','Add restaurant')}</div></details>`;
@@ -204,7 +204,7 @@ const Campus=(()=>{
   const p=key?record('foodContacts',key):{};
   if(kind==='delete')return make('Remove restaurant?',`<p>Remove ${esc(p.name)} from the directory?</p>`,'Remove');
   return make(key?'Edit restaurant':'Add restaurant',field('Restaurant name','name',p.name,'required maxlength="75"')+
-   field('Area or landmark','location',p.location,'required maxlength="120"')+
+   field('Category','category',p.category||'','maxlength="60"')+field('Area or landmark','location',p.location||'','maxlength="120"')+
    field('Indian mobile number','number',p.number,'required type="tel" inputmode="numeric" pattern="[6-9][0-9]{9}" maxlength="10" placeholder="10 digits"'),'Save listing');
  }
 
@@ -279,7 +279,7 @@ const Campus=(()=>{
   }else{
    if(!creator())return toast('Creator access required.');
    if(kind==='subjects'){
-    body=Academics.readEditor(el,key);
+    try{body=Academics.readEditor(el,key)}catch(e){return toast(e instanceof SharedLinks.LinkError?e.message:'Check the subject entries and try again.')}
     if(!body)return;
     type='subjects';message='Subjects updated';
    }else if(kind==='menu'){
@@ -287,7 +287,7 @@ const Campus=(()=>{
     if(meals.some(k=>!body[k].length))return toast('Add dishes for each meal.');
     message='Menu published';
    }else if(kind==='delete'){type='removeFood';message='Listing removed'}
-   else{type='foodContacts';target=key||uid();body={name:f.name,number:f.number,location:f.location};message='Listing saved'}
+   else{type='foodContacts';target=key||uid();body={name:f.name,number:f.number,location:f.location||'',category:f.category||''};message='Listing saved'}
   }
   const submitter=$('[type="submit"]',el);if(submitter)submitter.disabled=true;
   waiting=true;

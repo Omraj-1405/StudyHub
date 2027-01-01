@@ -101,7 +101,7 @@ const Cloud=(()=>{
  }
  const button=(id,title,style='secondary')=>btn('cloud',id,title,style);
  const note=txt=>`<small class="muted">${txt}</small>`;
- const disclosure='Verified members see your name, directory photo and public campus activity. Set your profile to private to limit your full profile and feed posts to accepted friends. StudyHub does not check university enrolment.';
+ const disclosure='Verified members see your name, directory photo and public campus activity. A private profile limits student access to accepted friends. The campus owner can view account contacts, inspect profiles and moderate posts. StudyHub does not check university enrolment.';
  function panel(){
   return live()?`${heading('Campus account',tag('Verified','green'))}<div>${esc(auth.currentUser.email)}</div>
    ${note('Your roll number, academic records, calendar, saved items and friends list are private to you. '+disclosure)}
@@ -113,7 +113,7 @@ const Cloud=(()=>{
   const statusBox=`<div role="status" id="auth-info" class="auth-info">${esc(info)}</div>`;
   if(view==='mobile')return ['Complete your profile',`<div class="stack">
    <p>You’re signed in. Link one mobile number to finish setting up your campus profile.</p>
-   ${note('Only your account can read your number. It stays linked until you delete your account. No SMS is sent.')}
+   ${note('You and the campus owner can view your sign-in email and number. The number stays linked until you delete your account. No SMS is sent.')}
    ${form('cloud',CampusStore.phoneField()+statusBox,'Link mobile number','mobile')}
    ${button('signout','Sign out','text-btn')}</div>`];
   if(view==='erase'&&live())return ['Permanently delete account?',`<div class="stack">

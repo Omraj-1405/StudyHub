@@ -92,7 +92,7 @@ Open **Marketplace (Buy & Sell)** from the sidebar, dashboard or search. **List 
 - **Contact Seller** opens a private conversation. The buyer sends the first message. Open **Messages** to reply. Arrange a pickup in a public place and inspect the item before paying. StudyHub does not process payment.
 - Listings show the seller’s directory name, branch and year, even when their profile is private. Sharing a phone number is off by default. Enabling it publishes the linked number on the listing to verified campus members. The linked number is not SMS-verified. Edit the listing to turn sharing off.
 - Open **My Listings** to edit, mark sold, relist or delete. Sold and flagged items leave Browse and any shared number is cleared. A conversation for an inactive item becomes read-only. Deleting an account also removes its listings and conversations.
-- Only the verified Creator can flag other listings, restore them in **Review** or remove them. Existing access to academic and mess editors is unchanged.
+- The owner can moderate other listings. The Creator view in the student app also offers **Review** when that account has owner access.
 - The local demo has three example listings. Switch demo students to test replies on the same browser. Sign in for shared listings.
 
 ## Camera, voice and permissions
@@ -105,16 +105,37 @@ Open **Marketplace (Buy & Sell)** from the sidebar, dashboard or search. **List 
 - Use HTTPS or localhost for device access, service workers, storage persistence and notifications. If access is denied, open the site controls next to the address bar and check the browser and operating system permissions. Ordinary uploads use the standard file picker.
 - Persistent storage is a browser decision. The usage estimate covers this site's storage, including caches. It does not increase the separate localStorage quota. A full storage warning leaves the previous saved data intact.
 
+## StudyHub Admin
+
+Open [StudyHub Admin](https://omraj-1405.github.io/StudyHub/admin.html) in a modern browser. Use an existing verified email/password account. The student Creator panel also links here. The admin page uses its own named Firebase app with browser-local sign-in persistence. Signing out of one interface leaves the other signed in. Sign out of both on a shared device.
+
+The page source and web configuration are public. Firestore checks the signed-in UID for every protected operation. Never put a service account, password or secret in this repository. All Pages projects on the same host share an origin, so host only trusted code there. For stronger browser isolation serve the admin file on a separate trusted origin registered with Firebase.
+
+| Firestore role | Access |
+| --- | --- |
+| `admins/{uid}` with string `role` set to `owner` | Monitor counts, edit menus, food contacts and subjects, search accounts, review listings and feed posts including private posts, remove listings and posts. |
+| `admins/{uid}` with string `role` set to `editor` | Edit the weekly menu, restaurant directory and semester catalogue. No owner directory or moderation rights. |
+| Missing or unrecognized role | The admin page signs the account out. Normal student access is unchanged. |
+
+Use Firebase Console with a trusted project administrator to manage roles. Verify the correct account UID in Authentication before creating the document. Helpers use their own verified accounts. Remove their role document to revoke access. No client can create, list or change role documents. The student-facing Creator badge is still controlled through `users/{uid}.isCreator` and alone cannot open the admin panel.
+
+- **Overview** counts completed Firestore profiles, actual posts, all listings, rides and subject entries per semester. A repeated course counts in each term where it appears. Approximate storage includes the loaded document data, avatars, listing images and declared sizes of Vault files. It excludes indexes, unmonitored documents, private chat and Realtime Database. Use Firebase Console for actual usage. Daily quotas on the panel are reference totals. Live listeners consume reads, especially on first load. Close the panel when finished.
+- **Annapurna** publishes all four meals for a weekday at once. Add one dish per line. Food contacts use a public Indian mobile number, category and optional location. **Subjects** preserves course IDs, credits, elective options and notes links. Editors check for concurrent changes before saving.
+- **Users** loads account details only while the owner is on this tab. Earlier profiles acquire their verified email the next time they connect to the updated student app. Incomplete Auth-only accounts remain in Firebase Authentication.
+- **Moderation** requires a confirmation before deleting a post or listing. Deletion does not grant access to private conversations, alter grades or remove accounts. The dashboard never offers controls to assign administrator access.
+
+For local testing serve the repository over localhost. Run `node admin-test.cjs` to check the isolated authentication flow and simulated records. When editing the admin inline script, use `node admin-test.cjs --hash` and replace its SHA-256 value in the page content security policy. This keeps the single-file page free from inline event handlers.
+
 ## Live data and privacy
 
 | Area | Access |
 | --- | --- |
 | Public repository | Application code, Firebase web configuration, rules, tests, artwork and sample data |
 | Campus directory | Verified members with completed profiles can read names, directory avatars, creator badges and privacy settings. |
-| Profiles and posts | Profile details and feed posts live in each owner’s protected `wall` collection. A private wall is readable only by the owner and accepted friends. |
+| Profiles and posts | Profile details and feed posts live in each owner’s protected `wall` collection. A private wall is limited to the student and accepted friends, with an additional read for the designated owner for moderation. |
 | Campus activity | Members can read discussions, replies, votes, notes, reports and ride listings. Ride requests and friendships are limited to the two participants. |
 | Marketplace | Verified members can read available items. Only the two participants can read a conversation through the app. An optional public number on an active listing is separate from the private account record. |
-| Mobile number | Only its owner can read the phone record. A signed-in student can check availability of a single number. Listings of phone records are denied. |
+| Mobile number | The student can read their own phone and verified email. Only the owner can list these protected contacts. A student can check availability of one number. |
 | Personal workspace | Only the owning student account can read and change its roll number, friend list, bookmarks, courses, attendance, calendar, lab checklist, custom flashcards and theme. Project administrators can manage the database through Firebase. |
 | Authentication | Firebase handles passwords and email verification. Firebase keeps the renewable session in browser local storage with IndexedDB as a durable fallback. It does not write email addresses or passwords to the shared directory. |
 
@@ -143,9 +164,9 @@ Attendance uses total classes attended divided by total classes held. Each cours
 1. Put all files at the root of a GitHub repository, including the `assets` folder. Push to `main`.
 2. For an independent deployment, create a Firebase project and register a web app. Choose **Authentication → Sign-in method → Email/Password**. Enable email and password sign-in. Add your exact Pages hostname to **Authentication → Settings → Authorised domains**.
 3. Create Cloud Firestore (Standard, default database) in production mode and Realtime Database in locked mode. Publish `firestore.rules` in **Firestore → Rules** and `database.rules.json` in **Realtime Database → Rules**. Alternatively run `firebase deploy --only firestore:rules,database --project YOUR_PROJECT_ID`. Keep both policies in sync with the deployed application.
-4. In `cloud.js`, set `config` to the new Firebase web app settings and `actions.url` to the full HTTPS Pages URL including the repository path. Update the links in this README. Never commit service-account keys or admin credentials. The [Firebase web configuration](https://firebase.google.com/docs/projects/api-keys) is public by design.
+4. In `cloud.js` and `admin.html`, set `config` to the new Firebase web app settings and `actions.url` to the full HTTPS Pages URL including the repository path. Update the links in this README. Never commit service-account keys or admin credentials. The [Firebase web configuration](https://firebase.google.com/docs/projects/api-keys) is public by design.
 5. In GitHub, choose **Settings → Pages → Deploy from a branch → main → / (root) → Save**. Wait for the Pages workflow to succeed, then open **Visit site**.
-6. Verify your own email, find your UID in Authentication and set the boolean `isCreator` to true only on your `users/{uid}` document through the privileged Firebase console. Refresh the site to initialise empty catalogues. No browser action can grant this role.
+6. Verify your own email, find your UID in Authentication and set the boolean `isCreator` to true only on your `users/{uid}` document through the privileged Firebase console. Create `admins/{uid}` with the string field `role` set to `owner` for your own verified account. Refresh the site to initialise empty catalogues. Neither role can be granted by the app.
 7. Run `node sync-test.cjs` and `node vault-test.cjs` with a current Node.js release for the two-client simulation. It uses built-in modules and in-memory test doubles. Test database authorisation in Firebase and verify camera permissions on your device. Bump `VERSION` in `sw.js` on future releases.
 
 ## Repository contents
@@ -154,6 +175,7 @@ Attendance uses total classes attended divided by total classes held. Each cours
 | --- | --- |
 | `index.html`, `styles.css`, `icons.js` | Shell, responsive layout, themes and icon library |
 | `app.js`, `data.js`, `compat.js` | Views, controls, demo records and local migration |
+| `admin.html`, `admin-test.cjs` | Standalone admin panel and local checks |
 | `curriculum.js`, `academics.js` | CSE courses, electives, semester selection, private grade calculations and catalogue editor |
 | `vault.js`, `vault-files.js`, `links.js` | Resource sharing, document checks, downloads, uploader filters and URL handling |
 | `media.js` | Camera, recorder, previews, permissions and notifications |

@@ -19,7 +19,7 @@ const Academics=(()=>{
  function courseList(list){
   return `<div class="syllabus">${list.map(x=>`<div class="syllabus-row">
     <span class="course-code">${esc(x.code||x.kind)}</span>
-    <span class="grow">${esc(x.name)}${x.original?`<small>${esc(x.original)}</small>`:''}</span>
+    <span class="grow">${esc(x.name)}${x.original?`<small>${esc(x.original)}</small>`:''}${x.link?' '+external(x.link,'Notes / PYQ ↗','Notes or PYQ for '+x.name,'inline-link'):''}</span>
     ${tag(Curriculum.nonCredit(x.kind)?x.kind:x.credits==null?x.kind:x.credits+' cr',x.kind==='Lab'?'green':'slate')}
    </div>`).join('')}</div>`;
  }
@@ -262,7 +262,7 @@ const Academics=(()=>{
     ${ib('study','drop','trash','Remove this row')}</div>
    <div class="term-edit-fields">${field('Code','code',c.code||'','maxlength="18"')}
     ${field('Credits','points',c.credits??'','type="number" min="0" max="100" step="0.5" placeholder="—"')}
-    ${select('Type','kind',Curriculum.types,c.kind||'Theory')}</div></fieldset>`;
+    ${select('Type','kind',Curriculum.types,c.kind||'Theory')}</div>${field('Notes / PYQ link (optional)','resourceURL',c.link||'','maxlength="1500" inputmode="url"')}</fieldset>`;
  }
  function editor(doc){
   return ['Add/Edit Subject',form('campus',`<p>${esc(title(doc))}</p>
@@ -276,7 +276,7 @@ const Academics=(()=>{
   const courses=$$('.term-edit',el).map(fieldset=>{
    const get=name=>$(`[name="${name}"]`,fieldset).value.trim();
    const kind=get('kind'),points=get('points');
-   return {slot:fieldset.dataset.slot,code:get('code'),name:get('title'),kind,
+   return {slot:fieldset.dataset.slot,code:get('code'),name:get('title'),kind,link:SharedLinks.normalise($('[name="resourceURL"]',fieldset)?.value||''),
     pool:kind==='Value added'?'Value':kind==='Elective'&&fieldset.dataset.pool!=='Value'?fieldset.dataset.pool:'',
     credits:Curriculum.nonCredit(kind)?0:points?+points:null};
   });
