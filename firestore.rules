@@ -11,7 +11,8 @@ service cloud.firestore {
     function pair(a,b) { return /databases/$(database)/documents/friendships/$(a + '~' + b); }
     function member() { return verified() && exists(info(uid())); }
     function creator() {
-      return verified() && get(person(uid())).data.isCreator == true;
+      return verified() && exists(person(uid()))
+        && get(person(uid())).data.get('isCreator',false) == true;
     }
     function recent() {
       return verified() && request.auth.token.auth_time * 1000 > request.time.toMillis() - 300000;
@@ -20,7 +21,8 @@ service cloud.firestore {
       return exists(pair(a,b)) && get(pair(a,b)).data.status == 'accepted';
     }
     function visible(id) {
-      return member() && (own(id) || get(person(id)).data.isPrivate == false
+      return member() && exists(person(id))
+        && (own(id) || get(person(id)).data.get('isPrivate',true) == false
         || accepted(uid(),id) || accepted(id,uid()));
     }
     function text(s,n) { return s is string && s.size() <= n; }
@@ -35,13 +37,14 @@ service cloud.firestore {
     match /phoneIndex/{phone} {
       allow get: if signed() && (resource == null || resource.data.uid == uid());
       allow create: if verified() && number(phone) && request.resource.data.keys().hasOnly(['uid'])
-        && request.resource.data.uid == uid() && getAfter(info(uid())).data.phone == phone;
+        && request.resource.data.uid == uid() && existsAfter(info(uid()))
+        && getAfter(info(uid())).data.phone == phone;
       allow delete: if recent() && resource.data.uid == uid() && !existsAfter(info(uid())) && !existsAfter(person(uid()));
     }
     match /accountDetails/{id} {
       allow get: if verified() && own(id);
       allow create: if verified() && own(id) && request.resource.data.keys().hasOnly(['phone'])
-        && number(request.resource.data.phone)
+        && number(request.resource.data.phone) && existsAfter(lock(request.resource.data.phone))
         && getAfter(lock(request.resource.data.phone)).data.uid == id && existsAfter(person(id));
       allow delete: if recent() && own(id) && !existsAfter(lock(resource.data.phone)) && !existsAfter(person(id));
     }
@@ -53,7 +56,7 @@ service cloud.firestore {
         && request.resource.data.isCreator == false;
       allow update: if verified() && own(id) && existsAfter(info(id)) && userData(request.resource.data)
         && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['isCreator']);
-      allow delete: if recent() && own(id) && !existsAfter(info(id));
+      allow delete: if recent() && own(id) && exists(info(id)) && !existsAfter(info(id));
       match /wall/{post} {
         allow read: if visible(id);
         allow create, update: if member() && own(id) && request.resource.data.keys().hasOnly(['value'])
