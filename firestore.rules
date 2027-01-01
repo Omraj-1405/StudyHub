@@ -1,0 +1,133 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signed() { return request.auth != null; }
+    function uid() { return request.auth.uid; }
+    function own(id) { return signed() && uid() == id; }
+    function verified() { return signed() && request.auth.token.email_verified == true; }
+    function person(id) { return /databases/$(database)/documents/users/$(id); }
+    function info(id) { return /databases/$(database)/documents/accountDetails/$(id); }
+    function lock(n) { return /databases/$(database)/documents/phoneIndex/$(n); }
+    function pair(a,b) { return /databases/$(database)/documents/friendships/$(a + '~' + b); }
+    function member() { return verified() && exists(info(uid())); }
+    function creator() {
+      return verified() && get(person(uid())).data.isCreator == true;
+    }
+    function recent() {
+      return verified() && request.auth.token.auth_time * 1000 > request.time.toMillis() - 300000;
+    }
+    function accepted(a,b) {
+      return exists(pair(a,b)) && get(pair(a,b)).data.status == 'accepted';
+    }
+    function visible(id) {
+      return member() && (own(id) || get(person(id)).data.isPrivate == false
+        || accepted(uid(),id) || accepted(id,uid()));
+    }
+    function text(s,n) { return s is string && s.size() <= n; }
+    function number(n) { return n is string && n.matches('^[6-9][0-9]{9}$'); }
+    function userData(d) {
+      return d.keys().hasOnly(['name','isCreator','isPrivate','avatarDataUrl','migrated'])
+        && text(d.name,50) && d.name.size() > 0 && d.isPrivate is bool && d.isCreator is bool
+        && d.migrated is bool && text(d.avatarDataUrl,240000)
+        && (d.avatarDataUrl == '' || d.avatarDataUrl.matches('^data:image/jpeg;base64,[A-Za-z0-9+/=]+$'));
+    }
+    // The lock, private phone record and directory entry are created as one transaction.
+    match /phoneIndex/{phone} {
+      allow get: if signed() && (resource == null || resource.data.uid == uid());
+      allow create: if verified() && number(phone) && request.resource.data.keys().hasOnly(['uid'])
+        && request.resource.data.uid == uid() && getAfter(info(uid())).data.phone == phone;
+      allow delete: if recent() && resource.data.uid == uid() && !existsAfter(info(uid())) && !existsAfter(person(uid()));
+    }
+    match /accountDetails/{id} {
+      allow get: if verified() && own(id);
+      allow create: if verified() && own(id) && request.resource.data.keys().hasOnly(['phone'])
+        && number(request.resource.data.phone)
+        && getAfter(lock(request.resource.data.phone)).data.uid == id && existsAfter(person(id));
+      allow delete: if recent() && own(id) && !existsAfter(lock(resource.data.phone)) && !existsAfter(person(id));
+    }
+    // Creator status is set only through the privileged Firebase console.
+    match /users/{id} {
+      allow get: if verified() && (own(id) || member());
+      allow list: if member();
+      allow create: if verified() && own(id) && existsAfter(info(id)) && userData(request.resource.data)
+        && request.resource.data.isCreator == false;
+      allow update: if verified() && own(id) && existsAfter(info(id)) && userData(request.resource.data)
+        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['isCreator']);
+      allow delete: if recent() && own(id) && !existsAfter(info(id));
+      match /wall/{post} {
+        allow read: if visible(id);
+        allow create, update: if member() && own(id) && request.resource.data.keys().hasOnly(['value'])
+          && text(request.resource.data.value,950000);
+        allow delete: if member() && own(id);
+      }
+    }
+    match /friendships/{key} {
+      function involved() { return resource.data.from == uid() || resource.data.to == uid(); }
+      allow read: if member() && involved();
+      allow create: if member() && request.resource.data.keys().hasOnly(['from','to','status'])
+        && request.resource.data.from == uid() && request.resource.data.to != uid()
+        && request.resource.data.status == 'pending'
+        && key == uid() + '~' + request.resource.data.to
+        && exists(info(request.resource.data.to)) && !exists(pair(request.resource.data.to,uid()));
+      allow update: if member() && resource.data.to == uid() && resource.data.status == 'pending'
+        && request.resource.data.status == 'accepted'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status']);
+      allow delete: if member() && involved();
+    }
+    // Forum, notes, poll and item records belong to the student who wrote them.
+    match /campus/{key} {
+      function valid(d) {
+        return d.keys().hasOnly(['uid','kind','id','value']) && d.uid == uid()
+          && d.kind in ['threads','comments','replies','items','notes','reactions','poll']
+          && d.id.matches('^[a-zA-Z0-9_-]{1,150}$') && key == uid() + '~' + d.kind + '~' + d.id
+          && ((d.kind == 'poll' && d.id == 'vote' && d.value in [0,1,2])
+          || (d.kind != 'poll' && text(d.value,950000)));
+      }
+      allow read: if member();
+      allow create: if member() && valid(request.resource.data);
+      allow update: if member() && resource.data.uid == uid() && valid(request.resource.data);
+      allow delete: if member() && resource.data.uid == uid();
+    }
+    match /subjects/{key} {
+      allow read: if member() || creator();
+      allow create, update, delete: if creator();
+    }
+    match /messMenu/{day} {
+      allow read: if member() || creator();
+      allow create, update, delete: if creator() && day in ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
+    }
+    match /foodContacts/{place} {
+      allow read: if member() || creator();
+      allow create, update, delete: if creator();
+    }
+    match /rides/{ride} {
+      function validRide(d) {
+        return d.keys().hasOnly(['host','destination','departure','seats','note','status'])
+          && d.host == uid() && text(d.destination,100) && d.destination.size() > 0
+          && d.departure is int && d.seats is int && d.seats >= 1 && d.seats <= 12
+          && text(d.note,400) && d.status in ['Open','Full','Completed'];
+      }
+      allow read: if member();
+      allow create: if member() && validRide(request.resource.data)
+        && request.resource.data.status == 'Open' && request.resource.data.departure > request.time.toMillis();
+      allow update: if member() && resource.data.host == uid() && validRide(request.resource.data)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status']);
+      allow delete: if member() && resource.data.host == uid();
+    }
+    match /rideRequests/{key} {
+      function trip(id) { return get(/databases/$(database)/documents/rides/$(id)).data; }
+      function involved() { return resource.data.host == uid() || resource.data.student == uid(); }
+      allow read: if member() && involved();
+      allow create: if member() && request.resource.data.keys().hasOnly(['host','ride','student','state'])
+        && request.resource.data.student == uid() && request.resource.data.state == 'Pending'
+        && key == request.resource.data.ride + '~' + uid() && request.resource.data.host != uid()
+        && trip(request.resource.data.ride).host == request.resource.data.host
+        && trip(request.resource.data.ride).status == 'Open'
+        && trip(request.resource.data.ride).departure > request.time.toMillis();
+      allow update: if member() && resource.data.host == uid() && resource.data.state == 'Pending'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['state'])
+        && request.resource.data.state == 'Accepted' && trip(resource.data.ride).status == 'Open';
+      allow delete: if member() && involved();
+    }
+  }
+}

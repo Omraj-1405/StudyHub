@@ -3,21 +3,9 @@
     ".read": false,
     ".write": false,
     "community": {
-      ".read": "auth != null && auth.token.email_verified === true",
       "$uid": {
-        ".write": "auth != null && auth.token.email_verified === true && auth.uid === $uid",
-        "profile": {
-          ".validate": "newData.isString() && newData.val().length <= 240000"
-        },
-        "poll": {
-          ".validate": "newData.isNumber() && (newData.val() === 0 || newData.val() === 1 || newData.val() === 2)"
-        },
-        "$group": {
-          ".validate": "$group.matches(/^(posts|threads|comments|replies|items|notes|reactions)$/) && newData.hasChildren()",
-          "$id": {
-            ".validate": "$id.matches(/^[A-Za-z0-9_-]{1,150}$/) && newData.isString() && newData.val().length <= 950000 && ($group === 'posts' || $group === 'items' || ($group === 'notes' && newData.val().length <= 150000) || newData.val().length <= 30000)"
-          }
-        }
+        ".read": "auth != null && auth.token.email_verified === true && auth.uid === $uid",
+        ".write": "auth != null && auth.token.email_verified === true && auth.uid === $uid && !newData.exists()"
       }
     },
     "private": {
