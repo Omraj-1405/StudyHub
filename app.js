@@ -61,7 +61,7 @@ function save(){
 }
 if(!previous&&!volatile)save();
 // View preferences are per account. Date-sensitive choices reset on the next day.
-const defaults=()=>({feed:'For You',directory:'All Students',peerQuery:'',sort:'Hot',channel:'All',subject:'All',type:'All',noteQuery:'',uploader:'',noteScope:'My semester',starred:false,lab:'All',card:0,deck:[],date:dateKey(),item:'All',itemQuery:'',marketTab:'Browse',marketQuery:'',marketSort:'Newest first',marketCategory:'All',marketThread:'',marketCount:12,marketLimit:40,day:(new Date().getDay()+6)%7});
+const defaults=()=>({feed:'For You',directory:'All Students',peerQuery:'',sort:'For You',channel:'All',subject:'All',type:'All',noteQuery:'',uploader:'',noteScope:'My semester',starred:false,lab:'All',card:0,deck:[],date:dateKey(),item:'All',itemQuery:'',marketTab:'Browse',marketQuery:'',marketSort:'Newest first',marketCategory:'All',marketThread:'',marketCount:12,marketLimit:40,day:(new Date().getDay()+6)%7});
 let ui=defaults(), current='dashboard', overlay=null, backStack=[], collapsed=new Set(), paletteIndex=0, otp=null;
 function rememberView(){
  if(volatile||live())return;
@@ -77,8 +77,11 @@ function restoreView(){
   const current=JSON.parse(localStorage.getItem(KEY+'.views')||'{}')[data.active];
   if(current?.day===dateKey()&&current.state){
    const restored={...ui,...current.state};
-   if(Object.keys(ui).every(k=>typeof restored[k]===typeof ui[k])&&Array.isArray(restored.deck)&&
-      ['Hot','New','Top'].includes(restored.sort)&&restored.day>=0&&restored.day<7&&Number.isInteger(restored.day)&&
+   if(restored.feed==='Friends Only')restored.feed='Friends';
+   if(restored.sort==='Hot')restored.sort='For You';
+   if(restored.sort==='New')restored.sort='Latest';
+   if(['For You','Latest','Friends','Bookmarks'].includes(restored.feed)&&Object.keys(ui).every(k=>typeof restored[k]===typeof ui[k])&&Array.isArray(restored.deck)&&
+      ['For You','Latest','Friends','Top','Bookmarks'].includes(restored.sort)&&restored.day>=0&&restored.day<7&&Number.isInteger(restored.day)&&
       /^\d{4}-\d\d-\d\d$/.test(restored.date)&&!isNaN(asDate(restored.date)))ui=restored;
   }
  }catch{/* Invalid preferences can safely be ignored. */}
@@ -154,6 +157,7 @@ function shell(){
  <div class="chip">${avatar(u,34)}${btn('open','accountMenu',`<span>${esc(u.name.split(' ')[0])}</span>${icon('down',14)}`,'','Profile and accounts')}</div>`;
 }
 function draw(){
+ const position=SmartFeed.anchor();
  const foodMenu=$('.directory-food');
  if(foodMenu)ui.foodOpen=foodMenu.open;
  const keep=current==='feed'&&main.dataset.owner===data.active&&main.dataset.page==='feed'?$('#composer'):null;
@@ -164,6 +168,7 @@ function draw(){
  if(keep&&$('#composer'))$('#composer').replaceWith(keep);
  if(overlay)paintModal();
  if(current==='profile')Studio.refresh();
+ SmartFeed.drawn(position);
 }
 function commit(msg=''){if(save()){draw();if(msg)toast(msg);return true}return false}
 function drawer(on){
@@ -187,12 +192,21 @@ function route(){
  if(!id){Academics.welcome();return}
  const kind=({feed:post(id)&&'post',discuss:thread(id)&&'thread',friends:who(id)&&'peer',vault:find(data.notes,id)&&'resource'})[current];
  if(kind)openModal(kind,id,true);
+ else if(live()&&['feed','discuss'].includes(current)&&/^[\w-]{1,150}$/.test(id)){
+  const requested=location.hash;
+  CampusStore.state()?.timeline?.direct(current,id).then(found=>{
+   if(location.hash!==requested||overlay)return;
+   if(found&&(current==='feed'?post(id):thread(id)))openModal(current==='feed'?'post':'thread',id,true);
+   else toast('This item is unavailable.');
+  }).catch(()=>toast('Couldn’t open the link. Check your connection.'));
+ }
  else if(!live()&&id.includes('_')&&typeof Cloud!=='undefined'&&!Cloud.completing())Cloud.action('home');
  else toast('This item is unavailable.');
 }
 function openModal(kind,id='',deep=false){
  if(Studio.active())return;
  Studio.pause();
+ if(kind==='post'||kind==='thread')SmartFeed.mark(id);
  if(overlay){rememberReplies();backStack.push(overlay)}
  overlay={kind,id,deep};paintModal(true);
 }
@@ -313,7 +327,7 @@ function composer(){
 function postCard(p,context=''){
  const u=who(p.author),compact=context==='home',expanded=context==='detail';
  const act=(a,i,count,label,on)=>btn(a,p.id,icon(i,17)+`<span>${count}</span>`,on?'engaged':'',label,`aria-pressed="${!!on}"`);
- return `<article class="panel post block">
+ return `<article class="panel post block" ${context==='stream'?`data-timeline="${esc(p.id)}"`:''}>
  <div class="between post-head">${author(u,esc(u.branch)+' · '+timeLabel(p.time))}
  ${compact?'':socials(u,'post-social')}${mine(p.author)?ib('openDelete',p.id,'trash','Delete post'):friendBtn(p.author,true)}</div>
  ${p.tag==='Update'?'':tag(p.tag,'purple')}<div class="copy">${rich(p.body)}</div>${SharedLinks.card(p.link)}
@@ -325,13 +339,14 @@ function postCard(p,context=''){
  ${ib('share','feed/'+p.id,'share','Share post')}
  ${act('savePost','bookmark','','Bookmark',me().saved.includes(p.id))}</div>
  ${expanded?`<section class="stack replies"><h3>Comments · ${p.replies.length}</h3>${p.replies.map(r=>`<div>${author(who(r.author),timeLabel(r.time),30)}<div class="copy">${rich(r.body)}</div></div>`).join('')}
- <form data-form="comment" data-id="${p.id}" class="row"><input name="body" aria-label="Comment" placeholder="Add a comment…" required maxlength="1200"><button class="primary">Reply</button></form></section>`:''}</article>`;
+  ${SmartFeed.activity('feed',p.id)}<form data-form="comment" data-id="${p.id}" class="row"><input name="body" aria-label="Comment" placeholder="Add a comment…" required maxlength="1200"><button class="primary">Reply</button></form></section>`:''}</article>`;
 }
 function feed(){
- const list=data.posts.filter(Campus.allowed).filter(p=>ui.feed==='Friends Only'?isFriend(p.author):ui.feed==='Bookmarks'?me().saved.includes(p.id):true);
- const boosted=ui.feed==='For You'?list.filter(p=>p.shares.includes(data.active)):[];
- return `<div class="narrow stack">${tabs('feed',['For You','Friends Only','Bookmarks'],ui.feed)}
- ${composer()}${[...boosted,...list.filter(p=>!boosted.includes(p))].map(p=>(boosted.includes(p)?`<small class="row">${icon('repost',15)}You reposted</small>`:'')+postCard(p)).join('')||blank('No posts in this view',ui.feed==='For You'?'Share the first update with your campus.':ui.feed==='Friends Only'?'Add friends in the directory to see their posts.':'Bookmark a post to see it here.')}</div>`;
+ const list=SmartFeed.list('feed');
+ const hint=ui.feed==='Bookmarks'?'Bookmark a post to see it here.':ui.feed.startsWith('Friends')?'Only accepted friends appear here.':'Share the first update with your campus.';
+ return `<div class="narrow stack timeline">${SmartFeed.controls('feed')}${composer()}${SmartFeed.bar('feed')}
+ ${list.map(p=>(p.shares.includes(data.active)?`<small class="row">${icon('repost',15)}You reposted</small>`:'')+postCard(p,'stream')).join('')||blank('No posts in this view',hint)}
+ ${SmartFeed.more('feed')}</div>`;
 }
 function directory(){
  return `<div class="stack">${searchBox('peerQuery','Search name, branch, year or skill…')}
@@ -358,15 +373,17 @@ function voteBar(o,tid){
  return `<div class="vote">${ib('upvote',id,'upvote','Upvote',v===1?'up':'')}<b>${score(o)}</b>${ib('downvote',id,'downvote','Downvote',v===-1?'down':'')}</div>`;
 }
 function threadCard(t,full=false){
- return `<article class="panel block thread">${voteBar(t,t.id)}<div class="grow">
+ return `<article class="panel block thread" ${full?'':`data-timeline="${esc(t.id)}"`}>${voteBar(t,t.id)}<div class="grow">
  <div class="row wrap meta">${tag('r/'+t.channel)}${t.flair?tag(t.flair,'purple'):''}${peerName(who(t.author))}${timeLabel(t.time)}</div>
  ${btn('thread',t.id,esc(t.title),'thread-title')}<div class="copy ${full?'':'clip'}">${rich(t.body)}</div>
- <div class="row"><button data-action="thread" data-id="${t.id}" class="text-btn">${icon('comment',16)}${t.comments.length} comments</button>${btn('share','discuss/'+t.id,icon('share',15)+'Share','text-btn')}</div></div></article>`;
+ <div class="row"><button data-action="thread" data-id="${t.id}" class="text-btn">${icon('comment',16)}${t.comments.length} comments</button>${ib('saveThread',t.id,'bookmark','Bookmark thread',me().saved.includes(t.id)?'engaged':'')}${btn('share','discuss/'+t.id,icon('share',15)+'Share','text-btn')}</div></div></article>`;
 }
 function forum(){
- return `<div class="stack">${tabs('channel',['All',...channels.map(c=>'r/'+c)],ui.channel,'wrap-tabs')}
- <div class="between">${tabs('sort',['Hot','New','Top'],ui.sort)}${addBtn('newThread','New Thread')}</div>
- ${data.threads.filter(t=>ui.channel==='All'||ui.channel==='r/'+t.channel).sort(compareThreads[ui.sort]).map(t=>threadCard(t)).join('')||blank('No discussions yet','Start a new thread in this channel.')}</div>`;
+ const list=SmartFeed.list('discuss');
+ return `<div class="stack timeline">${SmartFeed.controls('discuss')}
+ ${tabs('channel',['All',...channels.map(c=>'r/'+c)],ui.channel,'wrap-tabs')}
+ ${SmartFeed.bar('discuss')}${list.map(t=>threadCard(t)).join('')||blank('No discussions here','Try another channel or start a new thread.')}
+ ${SmartFeed.more('discuss')}</div>`;
 }
 function replyForm(t,parent=''){
  return `<form class="stack tight" data-form="reply" data-id="${t.id}"><input type="hidden" name="parent" value="${parent}">
@@ -382,7 +399,7 @@ function commentTree(t,parent='',depth=0){
  }).join('');
 }
 function threadDetail(t){
- return `<div class="stack">${threadCard(t,true)}${replyForm(t)}<h3>Replies · ${t.comments.length}</h3><div>${commentTree(t)||'<small>Be the first to reply.</small>'}</div></div>`;
+ return `<div class="stack">${threadCard(t,true)}${replyForm(t)}<h3>Replies · ${t.comments.length}</h3>${SmartFeed.activity('discuss',t.id)}<div>${commentTree(t)||'<small>Be the first to reply.</small>'}</div></div>`;
 }
 
 // Academic and campus tools. Shared resources are separate from personal coursework.
@@ -571,7 +588,11 @@ async function share(target){
 function handle(action,id,el){
  const u=me();
  if(live()&&(['switch','confirmReset'].includes(action)||(action==='open'&&['accounts','reset','otp'].includes(id))))return;
+ if(['heart','comments','repost','savePost','saveThread','thread'].includes(action))SmartFeed.mark(id);
+ if(action==='upvote'||action==='downvote')SmartFeed.mark(id.split(':')[0]);
+ if(action==='share'&&/^(feed|discuss)\//.test(id))SmartFeed.mark(id.split('/')[1]);
  switch(action){
+ case 'timeline':return SmartFeed.action(id,el);
  case 'cloud':return Cloud.action(id);
  case 'campus':return Campus.action(id,el);
  case 'market':return Marketplace.action(id,el);
@@ -594,11 +615,16 @@ function handle(action,id,el){
  }
  case 'accent':u.accent=(u.accent+1)%4;return commit(['Ocean blue','Lavender','Mint','Sunset'][u.accent]+' accent');
  case 'choose':{
- const [key,value]=id.split(':');if(key==='noteScope'){ui.subject='All';ui.uploader=''}ui[key]=key==='day'?days.indexOf(value):value;return draw()}
+ const [key,value]=id.split(':');if(key==='noteScope'){ui.subject='All';ui.uploader=''}ui[key]=key==='day'?days.indexOf(value):value;
+ if((key==='feed'||key==='sort')&&value==='Bookmarks')void SmartFeed.bookmarks(key==='feed'?'feed':'discuss');
+ return draw()}
 
- case 'savePost':case 'saveNote':flip(u.saved,id);return commit(u.saved.includes(id)?'Bookmarked':'Bookmark removed');
+ case 'saveThread':case 'savePost':case 'saveNote':{
+  flip(u.saved,id);const on=u.saved.includes(id);
+  if(commit(on?'Bookmarked':'Bookmark removed')&&live()&&action!=='saveNote')return CampusStore.state().timeline.saveSignal(id,on);
+  return}
  case 'heart':flip(post(id).hearts,u.id);return commit();
- case 'repost':flip(post(id).shares,u.id);return commit(post(id).shares.includes(u.id)?'Reposted to For You':'Repost removed');
+ case 'repost':flip(post(id).shares,u.id);return commit(post(id).shares.includes(u.id)?'Reposted to your profile':'Repost removed');
  case 'comments':
  if(overlay?.kind==='post'&&overlay.id===id){$('.replies input',modal)?.focus();return}
  openModal('post',id);$('.replies input',modal)?.focus();return;
@@ -638,7 +664,7 @@ function handle(action,id,el){
  case 'resolve':{const o=find(data.items,id);if(!o||(live()&&!mine(o.author)))return;o.resolved=!o.resolved;return commit(o.resolved?'Item resolved':'Report reopened')}
  case 'poll':u.poll=u.poll===+id?-1:+id;return commit(u.poll===-1?'Vote withdrawn':'Vote saved');
  case 'switch':return switchTo(id);
- case 'confirmReset':try{localStorage.removeItem(KEY+'.views')}catch{toast('Could not reset preferences. Check local storage.');return}data=seed();VaultFiles.reset();return switchTo('om');
+ case 'confirmReset':SmartFeed.resetDemo();try{localStorage.removeItem(KEY+'.views')}catch{toast('Could not reset preferences. Check local storage.');return}data=seed();VaultFiles.reset();return switchTo('om');
  }
 }
 function submit(formEl){
@@ -683,13 +709,13 @@ function submit(formEl){
  case 'post':
  if(!image&&!f.audio&&!f.body&&!f.link)return toast('Add text, a link, a photo or a voice note to post.');
  data.posts.unshift({id,author,time,body:f.body,tag:f.tag,link:normalise(f.link),image,audio:f.audio||'',likes:0,boosts:0,hearts:[],shares:[],replies:[]});
- ui.feed='For You';msg=live()?'Post added':'Post published locally';break;
- case 'comment':post(target).replies.push({id,author,time,body:f.body});keep=true;break;
+ SmartFeed.published('feed');msg=live()?'Post added':'Post published locally';break;
+ case 'comment':SmartFeed.mark(target);post(target).replies.push({id,author,time,body:f.body});keep=true;break;
  case 'newThread':
  data.threads.unshift({id,author,time,channel:f.channel.slice(2),title:f.title,body:f.body,flair:f.flair,base:0,votes:{},comments:[]});
- ui.channel=f.channel;ui.sort='New';msg='Thread created';break;
+ ui.channel=f.channel;SmartFeed.published('discuss');msg='Thread created';break;
  case 'reply':
- thread(target).comments.push({id,author,time,parent:f.parent,body:f.body,base:0,votes:{}});
+ SmartFeed.mark(target);thread(target).comments.push({id,author,time,parent:f.parent,body:f.body,base:0,votes:{}});
  overlay.reply=null;keep=true;msg='Reply added';break;
  case 'newNote':{
   const note={id,author,time,term:Academics.term(),title:f.title,type:f.type,subject:f.subject,text:f.text||'',url:normalise(f.url),ups:[],base:0};

@@ -87,6 +87,7 @@ const CampusData=(()=>{
      const x=parse(raw);
      if(!Number.isFinite(x.time)||x.time<1||x.time>maxTime)continue;
      const c={id,author,time:x.time,...make(x)};
+     if(group==='posts'||group==='threads')c.saves=num(r.saveTotals?.[id],10000000);
      arr.push(c);targets.set(id,c);
     }
    }
@@ -138,7 +139,10 @@ const CampusData=(()=>{
   for(const t of state.threads){
    own('threads',t,'channel title flair body');
    for(const c of t.comments)own('comments',c,'parent body',{target:t.id});
-   for(const o of [t,...t.comments])react(o,{vote:o.votes[id]||0});
+   for(const o of [t,...t.comments]){
+    const vote=o.votes[id]||0;
+    if(vote)react(o,{vote,thread:t.id});
+   }
   }
   for(const n of state.notes){own('notes',n,'title subject type url text term file');react(n,{up:n.ups.includes(id)})}
   for(const item of state.items)own('items',item,'title type info where contact image audio resolved');

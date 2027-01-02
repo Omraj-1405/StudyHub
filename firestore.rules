@@ -106,10 +106,63 @@ service cloud.firestore {
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status']);
       allow delete: if member() && involved();
     }
+    // A directory entry points to an existing wall post. Its body, title and media
+    // are never copied out of the wall. Per-author visibility still gates each get.
+    match /feedIndex/{postId} {
+      function pointer(d) {
+        return d.keys().hasOnly(['uid','createdAt']) && d.uid == uid()
+          && postId.matches('^[a-zA-Z0-9_-]{1,150}$') && postId.matches('^'+uid()+'_[a-z0-9]+$')
+          && d.createdAt is int && d.createdAt > 0 && d.createdAt <= request.time.toMillis()+300000
+          && existsAfter(/databases/$(database)/documents/users/$(request.auth.uid)/wall/$(postId));
+      }
+      allow list: if member() && request.query.limit <= 25;
+      allow create: if member() && pointer(request.resource.data);
+      allow update: if member() && resource.data == request.resource.data && pointer(request.resource.data);
+      allow delete: if (member() && postId.matches('^'+uid()+'_[a-z0-9]+$')) || owner();
+    }
+    match /timelineVersions/{id} {
+      allow get, delete: if member() && own(id);
+      allow create, update: if member() && own(id) && request.resource.data.keys().hasOnly(['version'])
+        && request.resource.data.version == 1;
+    }
+    // A bookmark contributes one unit. The counter and this user's private marker
+    // must change together. Reading the aggregate does not reveal who saved it.
+    function saveMark(key) {
+      return /databases/$(database)/documents/saveSignals/$(request.auth.uid)/marks/$(key);
+    }
+    function saveTotal(key) {
+      return /databases/$(database)/documents/saveCounts/$(key);
+    }
+    function totalBefore(key) { return exists(saveTotal(key)) ? get(saveTotal(key)).data.count : 0; }
+    match /saveSignals/{id}/marks/{key} {
+      allow get: if member() && own(id);
+      allow list: if member() && own(id) && request.query.limit <= 25;
+      allow create: if member() && own(id)
+        && request.resource.data.keys().hasOnly(['saved']) && request.resource.data.saved == true
+        && getAfter(saveTotal(key)).data.count == totalBefore(key)+1;
+      allow delete: if member() && own(id)
+        && getAfter(saveTotal(key)).data.count == totalBefore(key)-1;
+    }
+    match /saveCounts/{key} {
+      function validCount(d) {
+        return key.matches('^[a-zA-Z0-9_-]{1,150}$') && d.keys().hasOnly(['count'])
+          && d.count is int && d.count >= 0
+          && ((!exists(saveMark(key)) && existsAfter(saveMark(key)) && d.count == totalBefore(key)+1)
+           || (exists(saveMark(key)) && !existsAfter(saveMark(key)) && d.count == totalBefore(key)-1));
+      }
+      allow get: if member();
+      allow list: if member() && request.query.limit <= 25;
+      allow create, update: if member() && validCount(request.resource.data);
+    }
     // Forum, notes, poll and item records belong to the student who wrote them.
     match /campus/{key} {
       function valid(d) {
-        return d.keys().hasOnly(['uid','kind','id','value']) && d.uid == uid()
+        return d.keys().hasOnly(['uid','kind','id','value','threadTime','activityFor','noteVote']) && d.uid == uid()
+          && (!('threadTime' in d) || (d.kind == 'threads' && d.threadTime is int
+            && d.threadTime > 0 && d.threadTime <= request.time.toMillis()+300000))
+          && (!('activityFor' in d) || (d.kind in ['comments','replies','reactions']
+            && d.activityFor is string && d.activityFor.matches('^[a-zA-Z0-9_-]{1,150}$')))
+          && (!('noteVote' in d) || (d.kind == 'reactions' && d.noteVote == true && !('activityFor' in d)))
           && d.kind in ['threads','comments','replies','items','notes','reactions','poll']
           && d.id.matches('^[a-zA-Z0-9_-]{1,150}$') && key == uid() + '~' + d.kind + '~' + d.id
           && ((d.kind == 'poll' && d.id == 'vote' && d.value in [0,1,2])

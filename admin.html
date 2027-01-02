@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#0b0e15">
 <meta name="robots" content="noindex,nofollow,noarchive">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-/9aS9DN6GpdWo5x8uPs+cM39GYAXgXL0vlOL9oVFALU=' https://www.gstatic.com/firebasejs/; style-src 'unsafe-inline'; img-src data:; media-src data:; connect-src https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://firestore.googleapis.com https://www.googleapis.com; frame-src https://studyhub-campus-os.firebaseapp.com; object-src 'none'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-WkFXNfoGyQ2mmDG50NTcN+CDp1DuvHTzhLN3dMnx+DQ=' https://www.gstatic.com/firebasejs/; style-src 'unsafe-inline'; img-src data:; media-src data:; connect-src https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://firestore.googleapis.com https://www.googleapis.com; frame-src https://studyhub-campus-os.firebaseapp.com; object-src 'none'; form-action 'none'; base-uri 'none'">
 <title>StudyHub Admin &amp; Control Panel · JUET Guna</title>
 <style>
 :root{color-scheme:dark;--paper:#0b0e15;--glass:rgba(26,31,45,.84);--line:#ffffff17;--faint:#ffffff09;--muted:#a3adc4;--ink:#f4f6fd;--blue:#88b5ff;--good:#59e2bf;--red:#ff97a6;--shadow:0 16px 60px #01040b2b;--r:20px}
@@ -761,7 +761,13 @@ async function change(path,before,next){
   const current=await t.get(ref);
   if(!active(token))throw new InputError('Your session has changed. Please sign in again.');
   if(digest(current.data())!==before)throw new InputError('This record changed elsewhere. Close the editor and reopen it to see the latest version.');
-  if(next===null)t.delete(ref);else t.set(ref,next);
+  if(next===null){
+   t.delete(ref);
+   const parts=path.split('/');
+   if(parts.length===4&&parts[0]==='users'&&parts[2]==='wall'&&parts[3].startsWith(parts[1]+'_')){
+    t.delete(F.doc(db,'feedIndex/'+parts[3]));
+   }
+  }else t.set(ref,next);
  });
 }
 function contactEditor(id){

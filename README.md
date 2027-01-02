@@ -54,9 +54,9 @@ The local demo uses `studyhub.juet.v1` and `studyhub.juet.v1.views` in localStor
 | View | What you can do |
 | --- | --- |
 | Dashboard | Check attendance, CGPA, pending labs, friends and posts. Jump to an upcoming event or a trending thread. |
-| Campus Feed | Post text, a direct video or website link, code, a captured or uploaded image, or a recorded voice note. Filter by friends or bookmarks. Like, repost, comment, copy links and delete your own posts. |
+| Campus Feed | Post text, a direct video or website link, code, a captured or uploaded image, or a recorded voice note. Sort by For You, Latest or Friends and return to Bookmarks. Like, repost, comment, copy links and delete your own posts. |
 | Friends & Directory | Search by name, branch, year or skill. Review Incoming Requests, Sent and Friends, accept or decline requests, cancel pending invitations, remove friends and check the leaderboard. |
-| Discussions | Sort five topic channels by Hot, New or Top. Post threads with flair, bold text and code. Vote on threads and replies, nest replies and collapse branches. |
+| Discussions | Use For You, Latest, Friends, Top or saved threads across five topic channels. Post threads with flair, bold text and code. Vote on threads and replies, nest replies and collapse branches. |
 | Notes & PYQs Vault | Filter by uploader, subject, type or semester. Publish PDFs, slides, notes and links. Share, download, upvote and bookmark materials. |
 | Lab Submissions & Viva Flashcards | Add labs, preview highlighted source, track completion, flip and shuffle cards, and write your own questions. |
 | Study Calendar | Move between months, select a day and add or delete colour-coded events. |
@@ -68,6 +68,16 @@ The local demo uses `studyhub.juet.v1` and `studyhub.juet.v1.views` in localStor
 | Profile & Socials | Edit your digital ID, crop a photo and set social links. Select System, Dark or Light for this device, change privacy and manage permissions. |
 
 The verified Creator panel appears in **Profile & Socials**. Choose a branch, year and semester before opening **Add/Edit Subject**. Update the selected weekday under **Annapurna → Edit menu** and manage phone entries in **Nearby Food & Restaurant Numbers**. The initial meals and branches other than CSE are editable examples. The two initial restaurant numbers come from public business listings.
+
+## Campus Feed and Discussions
+
+- **For You** starts with the newest 25 candidates. The browser ranks them by `(likes + 3 * comments + 4 * saves + (isFriend ? 5 : 0)) / (hoursAgo + 2) ** 1.5`. Discussions use nonnegative net votes for likes and include nested replies. The app breaks runs of the same author or category after two cards when there is a suitable alternative in the same group.
+- **Latest** is chronological. **Friends** includes accepted friends only. **Bookmarks** retrieves older saved posts and discussions on demand. Discussion channels also support **Top** by vote score.
+- Opening or interacting with a card, or keeping it in view for 1.4 seconds, marks it as seen. Each account keeps its 100 most recently seen IDs on this device. On reload or refresh, For You places these after unseen cards. A vote or a reply leaves the current reading order in place.
+- Tap **Refresh** to check the latest page. Returning to a visible feed or discussion after at least five minutes away also checks for updates. **Show new posts** or **Show new threads** reveals the staged page without a second fetch. There is no timer or live subscription for posts or threads.
+- Each page query is limited to 25 documents. Loading authorized post bodies, reactions and anonymous bookmark totals uses additional reads. Scores reflect loaded activity. Select **Load more replies & reactions** for the next batch on busy pages. Saved items and direct links can load older records independently.
+- Deploy the matching Firestore rules before the new app files. `feedIndex` contains only a post ID, author UID and creation time visible to campus members. The protected wall still controls access to the post itself. Each signed-in account indexes its own previous posts, threads and interactions once on its next visit. Anonymous save counts start with this version. Personal bookmark lists remain private.
+- Run `node feed-test.cjs` to check ordering, history isolation, scroll anchoring and the five-minute boundary. `node sync-test.cjs` also covers pagination, visibility changes to private profiles, older bookmarks and overflow replies.
 
 ## Shared study materials
 
@@ -143,13 +153,13 @@ Firestore rules enforce ownership and the transition from pending to accepted. A
 
 To delete an account, go to **Account & sync → Delete account**, enter your password and confirm. The app deletes your records, releases the phone reservation together with the profile and deletes the Firebase sign-in. Keep the connection open throughout. Auth, Firestore and Realtime Database are separate services. A network interruption may require a retry. Other members’ comments on deleted posts may remain in their own records.
 
-The service worker caches the 25 application resources for offline use. Firebase data and credentials are excluded from the cache. Sign-in and remote sync require an internet connection. Users editing the same private workspace on two devices should let each save finish before editing from the other device. The latest write to a private workspace replaces its previous version.
+The service worker caches the 27 application resources for offline use. Firebase data and credentials are excluded from the cache. Sign-in and remote sync require an internet connection. Users editing the same private workspace on two devices should let each save finish before editing from the other device. The latest write to a private workspace replaces its previous version.
 
 Publish the checked-in Firestore rules before deploying this version. The marketplace opens listeners only while in use. A single-field query selects available, owned or flagged records in `marketplaceItems`. Search and price sorting run locally over that selection. Messages use participant queries on `marketplaceChats` and an ordered window of 40 entries from the open conversation’s `messages` subcollection. The client writes each message and inbox preview in one batch.
 
 ### Free-plan limits
 
-The live project uses Spark, with Firestore in Mumbai and Realtime Database in Singapore. Media stays in database documents. This version targets small groups and subscribes to available profiles, walls and campus listings. Monitor [usage](https://console.firebase.google.com/project/studyhub-campus-os/usage) as membership grows. The app does not use Firebase Cloud Storage.
+The live project uses Spark, with Firestore in Mumbai and Realtime Database in Singapore. Media stays in database documents. This version targets small groups and keeps live subscriptions for directory profiles, friendships, the Vault and other campus listings. Monitor [usage](https://console.firebase.google.com/project/studyhub-campus-os/usage) as membership grows. The app does not use Firebase Cloud Storage.
 
 Photos and voice recordings are embedded in the corresponding database entries. The app checks encoded sizes before writing. Each post or report has a 950,000-character limit. A profile has a 240,000-character limit and the personal workspace has a 750,000-character limit. Notes accept up to 60 KB of text or Markdown. Shorten long recordings or use a smaller image if an attachment exceeds the limit.
 
@@ -174,6 +184,7 @@ Attendance uses total classes attended divided by total classes held. Each cours
 | Files | Purpose |
 | --- | --- |
 | `index.html`, `styles.css`, `icons.js` | Shell, responsive layout, themes and icon library |
+| `smart-feed.js`, `timeline-store.js`, `feed-test.cjs` | Feed ranking, Firestore pagination and local tests |
 | `app.js`, `data.js`, `compat.js` | Views, controls, demo records and local migration |
 | `admin.html`, `admin-test.cjs` | Standalone admin panel and local checks |
 | `curriculum.js`, `academics.js` | CSE courses, electives, semester selection, private grade calculations and catalogue editor |

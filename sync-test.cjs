@@ -6,17 +6,20 @@ const assert=require('node:assert/strict');
 const read=name=>fs.readFileSync(path.join(__dirname,name),'utf8');
 const store={community:{},private:{}};
 const watchers=new Set();
-const documents=new Map(),fireWatch=new Set();
+const documents=new Map(),fireWatch=new Set(),pages=[],streams=[];
 const numberFor=id=>id==='alice'?'6000000000':'7000000000';
 documents.set('users/alice',{isCreator:true});
 const snapshotDoc=key=>({ref:key,id:key.split('/').at(-1),data:()=>{const d=structuredClone(documents.get(key));if(d?.content instanceof Uint8Array){const bytes=d.content;d.content={toUint8Array:()=>bytes}}return d},exists:()=>documents.has(key)});
 let msgSequence=0;
 const sdk=offline=>{
  function read(src){
-  const {path,where,cap,ordering}=typeof src==='string'?{path:src}:src;
+  const {path,where,cap,ordering,after}=typeof src==='string'?{path:src}:src;
   if(path.split('/').length%2===0)return snapshotDoc(path);
-  const keys=[...documents.keys()].filter(k=>k.slice(0,k.lastIndexOf('/'))===path&&(!where||documents.get(k)[where.field]===where.value));
-  if(ordering)keys.sort((a,b)=>documents.get(b)[ordering]-documents.get(a)[ordering]);
+  const field=(key,k)=>k==='__name__'?key.split('/').at(-1):documents.get(key)[k];
+  let keys=[...documents.keys()].filter(k=>k.slice(0,k.lastIndexOf('/'))===path&&(!where||
+    (where.op==='in'?where.value.includes(field(k,where.field)):field(k,where.field)===where.value)));
+  if(ordering)keys=keys.filter(k=>field(k,ordering)!=null).sort((a,b)=>field(b,ordering)-field(a,ordering)||b.localeCompare(a));
+  if(after)keys=keys.slice(keys.indexOf(after)+1);
   return {docs:keys.slice(0,cap).map(snapshotDoc)};
  
  }
@@ -34,11 +37,14 @@ const sdk=offline=>{
  return {
   Bytes:{fromUint8Array:bytes=>Uint8Array.from(bytes)},getFirestore:()=>({}),doc:(ref,key)=>{if(key)return key;const id='msg'+(++msgSequence);return {id,path:ref+'/'+id}},collection:(_,key)=>key,
   serverTimestamp:()=>Date.now()+msgSequence,orderBy:ordering=>({ordering}),
-  where:(field,op,value)=>({where:{field,value}}),query:(path,...extra)=>Object.assign({path},...extra),limit:cap=>({cap}),
+  where:(field,op,value)=>({where:{field,op,value}}),query:(src,...extra)=>Object.assign({},typeof src==='string'?{path:src}:src,...extra),limit:cap=>({cap}),
+  documentId:()=>'__name__',startAfter:row=>({after:row.ref}),
+  getDocsFromServer:async src=>{if(offline())throw Error('offline');pages.push(src);assert.ok(src.cap>0&&src.cap<=25);return read(src)},
   getDocFromServer:async key=>{if(offline())throw Error('offline');return snapshotDoc(key)},
   getDocs:async src=>read(src),writeBatch,
-  runTransaction:async(_,fn)=>{const b=writeBatch();await fn(b);await b.commit()},
+  runTransaction:async(_,fn)=>{const b=writeBatch();const out=await fn(b);await b.commit();return out},
   onSnapshot:(src,cb)=>{
+   streams.push(src);
    let last;
    const publish=()=>{
     if(!fireWatch.has(publish))return;
@@ -92,6 +98,7 @@ function client(uid,verified=true,local=new Map(),offline=false){
  const mine=new Set();
  const api=sdk(()=>offline),onSnapshot=api.onSnapshot;
  api.onSnapshot=(source,fn)=>{
+  streams.push(source);
   const stop=onSnapshot(source,fn);
   mine.add(stop);return ()=>{mine.delete(stop);stop()};
  };
@@ -118,7 +125,7 @@ function client(uid,verified=true,local=new Map(),offline=false){
   FormData:class extends Map{constructor(el){super(Object.entries(el.fields))}}
  });
  const run=s=>vm.runInContext(s,ctx);
- for(const name of ['data.js','icons.js','compat.js','media.js','curriculum.js','campus-data.js','campus-store.js','campus.js','academics.js','photo.js','cloud.js','marketplace-store.js','marketplace.js','links.js','vault-files.js','vault.js','app.js']){
+ for(const name of ['data.js','icons.js','compat.js','media.js','curriculum.js','campus-data.js','timeline-store.js','smart-feed.js','campus-store.js','campus.js','academics.js','photo.js','cloud.js','marketplace-store.js','marketplace.js','links.js','vault-files.js','vault.js','app.js']){
   const src=read(name).replace(/import\('https:[^']+firebase-firestore.js'\)/,'Promise.resolve(fireSDK)').replace("import(root+'firebase-'+k+'.js')","({app:appSDK,auth:authSDK,database:dbSDK})[k]");
   vm.runInContext(src,ctx,{filename:name});
  }
@@ -139,6 +146,12 @@ function client(uid,verified=true,local=new Map(),offline=false){
 const flush=()=>new Promise(resolve=>setImmediate(resolve));
 (async()=>{
  const a=client('alice'),b=client('bob',false);
+ const refresh=async(c,page='feed')=>{
+  await c.run(`SmartFeed.refresh('${page}')`);await flush();
+  if(c.run(`SmartFeed.bar('${page}').includes('Show ')`)){
+   await c.run(`SmartFeed.refresh('${page}')`);await flush();
+  }
+ };
  const claim=async c=>{await c.enrol();await flush()};
  // Start with the previous release's documents to exercise the in-place upgrade.
  for(const [key,doc] of Object.entries(a.run('Campus.catalogDefaults(true).subjects')))documents.set('subjects/'+key,doc);
@@ -230,6 +243,12 @@ const flush=()=>new Promise(resolve=>setImmediate(resolve));
  check(b.run("who('alice').roll===''&&who('alice').courses.length===0"),'Private workspace is separate');
  a.submit('post',{tag:'Update',body:'Let’s study',audio:'data:audio/webm;codecs=opus;base64,QQ==',upload:'data:image/jpeg;base64,QQ=='});
  await flush();
+ check(!b.state().posts.length,'A new post does not move the other reader’s feed');
+ await b.run("SmartFeed.refresh('feed')");await flush();
+ check(!b.state().posts.length&&b.run("SmartFeed.bar('feed').includes('Show 1 new post')"),'Stage fresh posts until the pill is pressed');
+ const fetched=pages.length;
+ await b.run("SmartFeed.refresh('feed')");await flush();
+ check(pages.length===fetched,'Showing staged results has no second fetch');
  const post=b.state().posts[0];
  check(post.author==='alice'&&post.image&&post.audio,'Media survives a round trip');
  await a.run("Campus.action('privacy')");await flush();
@@ -266,6 +285,7 @@ const flush=()=>new Promise(resolve=>setImmediate(resolve));
  await a.run("handle('vault','confirm:bob_file2',{})");await flush();
  check(!b.state().notes.length&&!a.run('overlay')&&![...documents.keys()].some(k=>k.includes('bob_file2')),'Creator removal propagates to the uploader');
  b.submit('post',{tag:'Update',body:'',link:'instagram.com/reel/Example123/?igsh=Ab_c'});await flush();
+ await refresh(a);
  check(a.run("feed().includes('https://instagram.com/reel/Example123/?igsh=Ab_c')&&feed().includes('Watch Instagram Reel')"),'Link-only Reel post survives sync');
  b.run("handle('deletePost',data.posts.find(p=>p.author==='bob').id)");await flush();
  await b.run("Campus.action('request:alice')");await flush();
@@ -274,13 +294,15 @@ const flush=()=>new Promise(resolve=>setImmediate(resolve));
  check(!b.run("peerResults().includes('Cancel request')"),'Decline clears sent tab');
  await b.run("Campus.action('request:alice')");await flush();
  await a.run("Campus.action('accept:bob')");await flush();
- b.run(`ui.feed='Friends Only'`);
+ b.run(`ui.feed='Friends'`);
  check(b.run(`feed().includes('Let’s study')`),'Friend feed shows post');
  check(b.run("who('alice').friendCount===1"),'Accepted count synced');
  check(a.run("Campus.dialog('menu:Sun')[1].includes('Sunday')||Campus.dialog('menu:Sun')[1].includes('Breakfast')"),'Menu editor');
  check(a.run("Campus.dialog('subjects')[1].includes('Save subjects')&&Campus.dialog('food:bonpizza')[1].includes('Bon Pizza')"),'Creator forms');
  b.run(`handle('heart','${post.id}');handle('repost','${post.id}');handle('savePost','${post.id}')`);await flush();
  b.submit('comment',{body:'Joining'},post.id);await flush();
+ await refresh(a);
+ check(a.run('data.posts[0].saves===1')&&documents.get('saveCounts/'+post.id)?.count===1,'Independent anonymous bookmark count');
  check(a.run(`data.posts[0].replies[0].author==='bob'&&data.posts[0].hearts.length===1&&data.posts[0].shares.length===1`),'Independent activity sync');
  await b.run("Campus.action('remove:alice')");await flush();
  check(b.run("data.posts.length===0&&Campus.locked(who('alice'))"),'Removal relocks the profile and posts');
@@ -297,11 +319,14 @@ const flush=()=>new Promise(resolve=>setImmediate(resolve));
  check(b.run("Campus.subjectsForForm().includes('New subject')"),'Live creator subject change');
  check(!b.run(`feed().includes('Let’s study')`),'Removing friend updates filter');
  a.submit('newThread',{channel:'r/juet-coding',title:'Revision',body:'SQL?',flair:'Exam'});await flush();
+ await refresh(b,'discuss');
  const t=b.state().threads[0].id;
  b.run(`openModal('thread','${t}')`);b.submit('reply',{body:'Joins',parent:''},t);await flush();
+ await refresh(a,'discuss');
  const id=a.state().threads[0].comments[0].id;
  a.run(`openModal('thread','${t}')`);a.submit('reply',{body:'Yes',parent:id},t);await flush();
  a.run(`handle('upvote','${t}:${id}')`);await flush();
+ await refresh(b,'discuss');
  check(b.run(`thread('${t}').comments[1].parent==='${id}'&&score(thread('${t}').comments[0])===1`),'Nested replies and scores');
  a.run('closeAll()');b.run('closeAll()');
  a.submit('newNote',{title:'Study guide',subject:'DSA',type:'Notes',text:'n'.repeat(55000),url:'github.com'});await flush();
@@ -316,7 +341,9 @@ const flush=()=>new Promise(resolve=>setImmediate(resolve));
  b.run(`handle('resolve',data.items[0].id)`);await flush();
  check(a.state().items[0].resolved,'Resolved status sync');
  a.run(`handle('deletePost','${post.id}')`);await flush();
- check(b.state().posts.length===0,'Owner deletion sync');
+ await refresh(b);check(b.state().posts.length===0,'Owner deletion sync');
+ check(!streams.some(x=>x.path==='campus'&&x.where?.field==='activityFor'||x==='campus'||x==='feedIndex'||x.path==='feedIndex'||typeof x==='string'&&x.endsWith('/wall')),'No feed or thread subscriptions');
+ check(pages.some(p=>p.ordering==='createdAt')&&pages.some(p=>p.ordering==='threadTime')&&pages.every(p=>p.cap<=25),'Bounded ordered pages');
  a.submit('newLab',{subject:'Data Structures Lab',title:'Trees',lang:'C++',code:'int main(){}'});await flush();
  a.submit('newCard',{subject:'Data Structures',q:'Term question',a:'Answer'});await flush();
  a.submit('newEvent',{subject:'Database Systems',title:'Term exam',date:'2027-02-22',time:'10:30',kind:'Exam'});await flush();
@@ -329,6 +356,34 @@ const flush=()=>new Promise(resolve=>setImmediate(resolve));
  check(a.run("Academics.labs().length===1&&Academics.cards().some(c=>c.q==='Term question')&&Academics.events().length===1"),'Returning restores coursework');
  check(a.run("me().selections.CSE_2_4.s4r1.startsWith('HS304')"),'Remember elective choices per semester');
  check(!JSON.stringify([...documents].filter(([p])=>p.startsWith('users/'))).includes('Term exam'),'Academic records stay out of student profiles');
+ // Exercise two pages of posts and overflow activity without using the live project.
+ const batchIDs=Array.from({length:31},(_,i)=>'alice_load'+i),ts=Date.now()-100000;
+ const temporary=[];
+ const insert=(k,d)=>{documents.set(k,d);temporary.push(k)};
+ for(const [i,id] of batchIDs.entries()){
+  insert('feedIndex/'+id,{uid:'alice',createdAt:ts+i});
+  insert('users/alice/wall/'+id,{value:JSON.stringify({time:ts+i,tag:'Update',body:'Campus event '+i})});
+ }
+ const target=batchIDs.at(-1);
+ for(let i=0;i<29;i++){
+  const id='bob_reply'+i;
+  insert('campus/bob~replies~'+id,{uid:'bob',kind:'replies',id,activityFor:target,value:JSON.stringify({time:ts+100+i,body:'Reply '+i,target})});
+ }
+ b.run("current='feed';ui.feed='Latest';draw()");
+ await refresh(b);
+ check(b.state().posts.length===25&&b.state().posts[0].id===target,'Newest 25 only on first page');
+ check(b.state().posts[0].replies.length===25&&b.run("CampusStore.state().timeline.hasActivity('feed')"),'Activity overflow is opt-in');
+ await b.run("SmartFeed.action('activity:feed:')");await flush();
+ check(b.state().posts[0].replies.length===29&&!b.run("CampusStore.state().timeline.hasActivity('feed')"),'Load remaining activity without duplication');
+ b.run("me().saved.push('alice_load0');ui.feed='Bookmarks';save()");await flush();
+ await b.run("SmartFeed.bookmarks('feed')");await flush();
+ check(b.run("SmartFeed.list('feed').some(p=>p.id==='alice_load0')"),'Bookmark retrieval beyond the first page');
+ b.run("ui.feed='Latest';SmartFeed.list('feed')");
+ await b.run("SmartFeed.refresh('feed',false,true)");await flush();
+ check(b.state().posts.length===31&&new Set(b.state().posts.map(p=>p.id)).size===31,'Cursor fetch fills the next page exactly once');
+ check(pages.every(x=>x.cap<=25)&&streams.length>0,'All page requests have a cap and the listener audit ran');
+ for(const key of temporary)documents.delete(key);
+ await refresh(b);
  for(const c of [a,b]){
   for(const page of c.run('Object.keys(views)')){
    const html=c.run(`current='${page}';draw();main.innerHTML`);check(!/undefined|NaN/.test(html),'Render synced '+page);

@@ -84,12 +84,13 @@ const CampusStore=(()=>{
   if(kind==='posts'){
    if(value===null)batch.delete(wall(id,key));
    else batch.set(wall(id,key),{value});
+   TimelineStore.pointer(F,db,batch,id,key,value);
    return;
   }
   if(kind==='poll')key='vote';
   const ref=doc('campus/'+id+'~'+kind+'~'+key);
   if(value===null)batch.delete(ref);
-  else batch.set(ref,{uid:id,kind,id:key,value});
+  else batch.set(ref,{uid:id,kind,id:key,value,...TimelineStore.fields(kind,key,value)});
  }
  async function prepare(user,legacy){
   const id=user.uid;
@@ -121,12 +122,15 @@ const CampusStore=(()=>{
    }
    await F.updateDoc(doc('users/'+id),{migrated:true});
   }
+  try{await TimelineStore.migrate(F,db,id)}
+  catch{toast('Some older activity may be missing until your next sign-in.')}
   return true;
  }
  function listen(w,emit,failed){
   MarketDB.attach(F,db,w);
   const id=w.user.uid;
   const state=active={id,users:new Map(),walls:new Map(),stops:new Map(),records:[],friends:[],requests:[],ready:new Set(),data:{}};
+  state.timeline=TimelineStore.attach(F,db,state,()=>active===state,rebuild);
   const values=docs=>docs.filter(d=>/^[\w~-]{1,325}$/.test(d.id)).map(d=>({...d.data(),key:d.id}));
   function subscribe(source,key,fn){
    const stop=F.onSnapshot(source,s=>{
@@ -153,19 +157,21 @@ const CampusStore=(()=>{
     const detail=locked?null:state.walls.get(uid);
     const profile={...json(detail?.about),name:u.name,photo:locked?'':u.avatarDataUrl};
     if(detail?.count!=null)profile.friendCount=detail.count;
-    community[uid]={profile:JSON.stringify(profile),posts:detail?.posts||{},isCreator:u.isCreator===true,isPrivate:u.isPrivate===true,locked};
+    community[uid]={profile:JSON.stringify(profile),posts:Object.create(null),isCreator:u.isCreator===true,isPrivate:u.isPrivate===true,locked};
    }
    for(const [uid,stop] of state.stops)if(!allowed.has(uid)){
     stop();state.stops.delete(uid);state.walls.delete(uid);
    }
+   state.timeline.allow(allowed);
+   // A profile can change independently. Never stream every post on an author's wall.
    for(const uid of allowed)if(!state.stops.has(uid)){
-    const off=F.onSnapshot(col('users/'+uid+'/wall'),s=>{
+    const info=F.query(col('users/'+uid+'/wall'),F.where(F.documentId(),'in',['about','count']),F.limit(2));
+    const off=F.onSnapshot(info,s=>{
      if(active!==state||!state.stops.has(uid))return;
-     const data={posts:Object.create(null)};
+     const data={};
      for(const d of s.docs){
       if(d.id==='about')data.about=d.data().value;
       else if(d.id==='count')data.count=Number(d.data().value);
-      else if(valid(d.id))data.posts[d.id]=d.data().value;
      }
      state.walls.set(uid,data);rebuild();
     },e=>{
@@ -176,7 +182,7 @@ const CampusStore=(()=>{
     state.stops.set(uid,off);
    }
    if(!community[id]||!state.walls.has(id))return;
-   for(const rec of state.records){
+   for(const rec of [...state.records,...(state.noteVotes||[])]){
     const r=community[rec.uid];
     if(!r||!valid(rec.id))continue;
     if(rec.kind==='poll')r.poll=rec.value;
@@ -184,6 +190,7 @@ const CampusStore=(()=>{
      r[rec.kind]??=Object.create(null);r[rec.kind][rec.id]=rec.value;
     }
    }
+   state.timeline.addTo(community);
    community[id].friends=friendIds.filter(x=>community[x]);
    // Publish only the aggregate to this user's protected wall, never the friend list.
    const count=community[id].friends.length;
@@ -192,26 +199,35 @@ const CampusStore=(()=>{
     if(state.walls.get(id).count!==count)F.setDoc(wall(id,'count'),{value:String(count)}).catch(()=>{state.lastCount=null});
    }
    emit(community);
+   if(document.visibilityState!=='hidden')state.timeline.start();
   }
   w.listeners.push(()=>{if(active===state)active=null;for(const off of state.stops.values())off()});
+  const initial=()=>{if(document.visibilityState==='visible'&&state===active&&state.walls.has(id))state.timeline.start()};
+  document.addEventListener('visibilitychange',initial);
+  w.listeners.push(()=>document.removeEventListener?.('visibilitychange',initial));
   state.refresh=rebuild;
   subscribe(col('users'),'users',items=>{state.users=new Map(items.map(u=>[u.key,u]))});
-  subscribe(col('campus'),'campus',items=>{state.records=items});
+  // Leave the Vault, polls and lost items live, without streaming feed/discussion activity.
+  subscribe(F.query(col('campus'),F.where('kind','in',['notes','items','poll'])),'campus',items=>{state.records=items});
+  subscribe(by('campus','noteVote',true),'noteVotes',items=>{state.noteVotes=items});
   both('friendships','from','to','friends');
   both('rideRequests','host','student','requests');
   for(const name of collections)subscribe(col(name),name,items=>state.data[name]=items);
  }
  async function save(id,patch,privateWrite){
   if(active?.id!==id)throw Error('Account changed.');
-  const own={},batch=F.writeBatch(db);
+  const own={},batch=F.writeBatch(db),changes=[],target=active;
   let dirty=false;
   for(const [path,value] of Object.entries(patch)){
    const [group,owner,kind,key]=path.split('/');
    if(owner!==id)throw Error('Account changed.');
    if(group==='private')own[path]=value;
-   else{writeRecord(batch,id,kind,key,value);dirty=true}
+   else{writeRecord(batch,id,kind,key,value);changes.push({kind,id:key,value});dirty=true}
   }
-  if(dirty)await batch.commit();
+  if(dirty){
+   await batch.commit();
+   target.timeline.written(changes);
+  }
   if(Object.keys(own).length)await privateWrite(own);
  }
  async function act(type,key,body){
@@ -281,6 +297,7 @@ const CampusStore=(()=>{
   const info=await get('accountDetails/'+id);
   if(!info)throw Error('Missing phone record.');
   await MarketDB.erase(F,db,id);
+  await TimelineStore.erase(F,db,id);
   const refs=await Promise.all([all('users/'+id+'/wall'),...['campus uid','friendships from','friendships to','rides host','rideRequests host','rideRequests student'].map(s=>{
    const [name,field]=s.split(' ');return all(by(name,field,id));
   })]);
