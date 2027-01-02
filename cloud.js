@@ -260,7 +260,7 @@ const Cloud=(()=>{
  }
  async function logout(){
   // The explicit Sign out action is the only place that removes the local account hint.
-  if(CampusStore.subscribed())try{await CampusStore.reminders(0)}catch{toast('Could not unsubscribe this device. You can disable reminders in site settings.')}
+  if(CampusStore.subscribed()||CampusStore.chatPush())try{await CampusStore.reminders(0,false)}catch{toast('Could not unsubscribe this device. You can disable reminders in site settings.')}
   await A.signOut(auth);pendingPhone=null;
   ++revision;opening=null;
   try{localStorage.removeItem(resumeKey)}catch{toast('Could not remove the saved account label.')}

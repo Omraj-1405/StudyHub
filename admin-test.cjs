@@ -71,6 +71,9 @@ assert.throws(()=>exec("eventFields({title:'Lab',semester:'4',time:'08:00',date:
 ok(exec(`csvRows('semester,date,time,title,description\\n2,2027-02-14,09:30,"Lab, part 2",Main block')[0].title==='Lab, part 2'`),'Quoted commas in CSV import');
 ok(exec("feedbackView().includes('Open for 3 days')"),'Closed unless explicitly opened');
 ok(exec("data.feedback.set('test',{id:'test',d:{name:'Student',body:'<script>',createdAt:CampusTime.now()-2*CampusTime.day}});!feedbackView().includes('Student')"),'Hide expired feedback');
+ok(exec("mode='Chat reports';data.chatReports.set('r',{id:'r',d:{from:'aa',to:'bb',reason:'Spam',body:'private sample',createdAt:Date.now()}});review(moderationRows()[0]).includes('Resolve report')&&!review(moderationRows()[0]).includes('private sample')"),'Report review never renders message bodies');
+ok(!script.includes('directMessages')&&!script.includes('directIndex'),'Admin panel has no friend inbox reader');
+exec("mode='Marketplace'");
 async function checkConcurrentEdit(){
  let updates=0;
  api.runTransaction=async(_,callback)=>callback({get:async()=>({data:()=>({name:'Updated'})}),set:()=>updates++});

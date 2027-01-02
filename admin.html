@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#0b0e15">
 <meta name="robots" content="noindex,nofollow,noarchive">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-bnpvDiggUUKklYr2LKoPIvZFwDVjN54Q1+JM1apn6FM=' https://www.gstatic.com/firebasejs/; style-src 'unsafe-inline'; img-src data:; media-src data:; connect-src https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://firestore.googleapis.com https://www.googleapis.com; frame-src https://studyhub-campus-os.firebaseapp.com; object-src 'none'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-8FQ/DmvCC4JT1fQby6KENXiWuHSK+1M8gywr3+vHRrw=' https://www.gstatic.com/firebasejs/; style-src 'unsafe-inline'; img-src data:; media-src data:; connect-src https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://firestore.googleapis.com https://www.googleapis.com; frame-src https://studyhub-campus-os.firebaseapp.com; object-src 'none'; form-action 'none'; base-uri 'none'">
 <title>StudyHub Admin &amp; Control Panel · JUET Guna</title>
 <style>
 :root{color-scheme:dark;--paper:#0b0e15;--glass:rgba(26,31,45,.84);--line:#ffffff17;--faint:#ffffff09;--muted:#a3adc4;--ink:#f4f6fd;--blue:#88b5ff;--good:#59e2bf;--red:#ff97a6;--shadow:0 16px 60px #01040b2b;--r:20px}
@@ -485,7 +485,7 @@ function digest(item){
  return JSON.stringify(item||null);
 }
 function resetData(){
- return Object.fromEntries(collections.concat('accountDetails','collegeEvents','feedbackWindows','feedback','social','lostItems').map(k=>[k,new Map()]));
+ return Object.fromEntries(collections.concat('accountDetails','collegeEvents','feedbackWindows','feedback','social','lostItems','chatReports').map(k=>[k,new Map()]));
 }
 
 const gate=$('#gate'),panel=$('#workspace'),view=$('#view'),modal=$('#modal'),form=$('#credentials'),login=$('#submitLogin'),loginError=$('#loginError');
@@ -516,7 +516,7 @@ const monthKey=()=>Number(CampusTime.date(CampusTime.now()).slice(0,7).replace('
 const remaining=(rows,days)=>[...rows.values()].filter(r=>CampusTime.valid(r.d.createdAt,days*CampusTime.day));
 function clearExtra(){
  epoch++;extraStops.splice(0).forEach(fn=>fn());clearTimeout(expiryTimer);picked.clear();
- for(const name of ['collegeEvents','feedbackWindows','feedback','social','lostItems']){
+ for(const name of ['collegeEvents','feedbackWindows','feedback','social','lostItems','chatReports']){
   data[name].clear();ready.delete(name);
  }
 }
@@ -536,6 +536,7 @@ async function pageData(){
    watchExtra('feedback',recent('feedback',2));
   }
   if(key==='moderation'){
+   if(mode==='Chat reports')watchExtra('chatReports',col('chatReports'));
    if(mode==='Lost & Found')watchExtra('lostItems',recent('lostItems',7));
    if(mode==='Discussions'||mode==='Comments')watchExtra('social',F.query(col('campus'),F.where('kind','in',mode==='Comments'?['comments','replies']:['threads'])));
   }
@@ -807,7 +808,7 @@ function draw(changed=''){
  $('#page').textContent=pages[key][1];
  $('#intro').textContent=pages[key][2];
  document.querySelectorAll('nav button').forEach(b=>b.setAttribute('aria-current',b.dataset.id===key?'page':'false'));
- const deps={overview:collections,menu:['messMenu','foodContacts'],subjects:['subjects'],users:['users','wall','accountDetails'],events:['collegeEvents'],feedback:['feedbackWindows','feedback'],moderation:['wall','users','marketplaceItems',...(mode==='Lost & Found'?['lostItems']:['Discussions','Comments'].includes(mode)?['social']:[])]}[key];
+ const deps={overview:collections,menu:['messMenu','foodContacts'],subjects:['subjects'],users:['users','wall','accountDetails'],events:['collegeEvents'],feedback:['feedbackWindows','feedback'],moderation:['wall','users','marketplaceItems',...(mode==='Chat reports'?['chatReports']:mode==='Lost & Found'?['lostItems']:['Discussions','Comments'].includes(mode)?['social']:[])]}[key];
  if(changed&&!deps.includes(changed))return;
  if(!deps.every(n=>ready.has(n))){view.innerHTML='<div class="card muted" role="status">Loading from Firebase…</div>';return}
  if(key==='feedback')view.innerHTML=feedbackView();
@@ -893,7 +894,7 @@ function subjectView(){
 }
 function listingShell(){
  const people=key==='users';
- return `<div class="between wrap">${people?'':radioTabs(['Marketplace','Campus Feed','Discussions','Comments','Lost & Found'],'mode',mode)}
+ return `<div class="between wrap">${people?'':radioTabs(['Marketplace','Campus Feed','Discussions','Comments','Lost & Found','Chat reports'],'mode',mode)}
   <div class="search">${icon('search')}<input type="search" aria-label="Search ${people?'users':'content'}" maxlength="150" placeholder="${people?'Name, email, phone or branch':'Search content or author'}" value="${esc(query)}"></div></div>
   <section class="card stack" id="results"></section>`;
 }
@@ -916,6 +917,7 @@ function userTable(rows){
 }
 const person=id=>data.users.get(id)?.d?.name||'Former student';
 function moderationRows(){
+ if(mode==='Chat reports')return [...data.chatReports.values()].filter(({d})=>matches(query,d.reason,person(d.to),person(d.from),d.to,d.from)).sort((a,b)=>CampusTime.ms(b.d.createdAt)-CampusTime.ms(a.d.createdAt));
  const listings=mode==='Marketplace';
  if(['Discussions','Comments','Lost & Found'].includes(mode)){
   const lost=mode==='Lost & Found',rows=lost?remaining(data.lostItems,7):[...data.social.values()];
@@ -929,7 +931,21 @@ function moderationRows(){
  .sort((a,b)=>(b.d.createdAt?.toMillis?.()||0)-(a.d.createdAt?.toMillis?.()||0));
  return metrics.posts.filter(({user,post})=>matches(query,person(user),post.body,post.tag,post.link)).sort((a,b)=>(+b.post.time||0)-(+a.post.time||0));
 }
+function resolveReport(id){
+  const row=data.chatReports.get(id);
+  if(userRole!=='owner'||!row)return;
+  dialog('Resolve report?',`<p>Remove the ${esc(row.d.reason)} report about ${esc(person(row.d.to))} from this queue? This does not change either account or its messages.</p>`,'Resolve report',async()=>{
+   await change(row.path,digest(row.d),null);return 'Report resolved.';
+  });
+ }
 function review(r){
+ if(mode==='Chat reports'){
+  const {from,to,reason,createdAt}=r.d;
+  return `<article class="stack tight"><div class="between wrap"><span class="pill">${esc(reason)}</span><small>${CampusTime.relative(createdAt)}</small></div>
+  <h3>Reported account · ${esc(person(to))}</h3><small class="break">UID · ${esc(to)}</small>
+  <p>Reported by ${esc(person(from))}</p><small>Private message text and attachments are excluded.</small>
+  <div class="actions">${btn('resolveReport',r.id,'Resolve report','check')}</div></article>`;
+ }
  const market=mode==='Marketplace',d=market?r.d:r.post,author=market?d.sellerUid:r.user;
  const src=image(d.image),sound=market?'':audio(d.audio);
  const badge=market?d.status:mode!=='Campus Feed'?mode:data.users.get(author)?.d?.isPrivate?'Private':'Public';
@@ -1098,6 +1114,7 @@ panel.addEventListener('click',e=>{
   case 'deleteContact':case 'moderate':confirmDelete(act,id);break;
   case 'addSubject':subjectEditor('');break;
   case 'editSubject':case 'deleteSubject':subjectEditor(id,act==='deleteSubject');break;
+  case 'resolveReport':resolveReport(id);break;
   case 'mode':mode=id;query='';pageNo=0;view.innerHTML='';void pageData();draw();break;
   case 'move':pageNo+=Number(id);showRows();window.scrollTo(0,0);break;
  }

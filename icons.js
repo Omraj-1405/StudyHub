@@ -1,5 +1,7 @@
 // Small local SVG set. Icons use the surrounding text colour.
 const paths = {
+ messages:'M5 4h11a3 3 0 0 1 3 3v6a3 3 0 0 1-3 3H9l-6 4V7a3 3 0 0 1 2-3zM7 9h8M7 12h4',
+ send:'M3 3l19 9-19 9 4-9-4-9zm4 9h14',
  marketplace:'M4 8h16l1 13H3L4 8zm4 2V6a4 4 0 0 1 8 0v4',
  drafter:'M3 21h18L3 3v18zm5-5h3l-3-3v3zM3 9h2m-2 4h2m-2 4h2M12 4l8 8m-6-9 7 7-1 2-2 0-7-7 1-2z',
  calc:'M6 2h12a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zM7.5 5.5h9V9h-9zM8 13h.2m3.8 0h.2m3.8 0h.2M8 17h.2m3.8 0h.2m3.8 0h.2',

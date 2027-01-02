@@ -73,6 +73,7 @@ function cleanMessages_(now,props){
  }
 }
 function cleanup_(now,props){
+ expired_('directMessages',now-DAY,'directIndex');
  expired_('feedback',now-2*DAY);
  expired_('lostItems',now-7*DAY,'lostIndex');
  cleanMessages_(now,props);
@@ -94,7 +95,7 @@ function reminders_(now,props){
   const e=event.fields,term=Number(e.semester.integerValue),tag=slot+'-'+event.name.split('/').pop();
   for(const row of devices){
    const sem=Number(row.fields.semester.integerValue),token=row.fields.token.stringValue;
-   if(term&&term!==sem||invalid.has(row.name))continue;
+   if(!sem||term&&term!==sem||invalid.has(row.name))continue;
    const key='sent.'+tag+'.'+Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256,token)).slice(0,24);
    if(delivered[key]||outcomes[key])continue;
    if(++n>100){retry=true;break outer}
@@ -114,12 +115,61 @@ function reminders_(now,props){
   for(const k of Object.keys({...delivered,...outcomes}))if(k.startsWith('sent.'))props.deleteProperty(k);
  }else console.warn('Reminders will retry during this hour. Check messaging permissions if repeated.');
 }
+// Only routing metadata is projected. Never request directMessages text, image or audio.
+ function messageAlerts_(now,props){
+  const since=Math.max(now-15*60000,Number(props.getProperty('lastMessageCheck'))||now-5*60000);
+  const recent=queryDocs_('directIndex',['from','to','createdAt','readAt'],{
+   field:{fieldPath:'createdAt'},op:'GREATER_THAN_OR_EQUAL',value:{timestampValue:new Date(since).toISOString()}
+  });
+  const pairs=new Map(),users=new Set(),ids=new Set();
+  const isUid=id=>typeof id==='string'&&/^[A-Za-z0-9_-]{1,150}$/.test(id);
+  for(const row of recent){
+   const d=row.fields,from=d.from?.stringValue,to=d.to?.stringValue;
+   if(!isUid(from)||!isUid(to)||d.readAt?.timestampValue||Date.parse(d.createdAt.timestampValue)>=now)continue;
+   pairs.set(from+'~'+to,{from,to});users.add(to);
+  }
+  const people=[...users],devices=[];
+  for(let i=0;i<people.length;i+=25){
+   const values=people.slice(i,i+25).map(stringValue=>({stringValue}));
+   for(const row of queryDocs_('reminderDevices',['uid','token','messages'],{field:{fieldPath:'uid'},op:'IN',value:{arrayValue:{values}}})){
+    if(row.fields.messages?.booleanValue===true){devices.push(row);ids.add(row.fields.uid.stringValue)}
+   }
+  }
+  const paths=new Set();
+  for(const {from,to} of pairs.values())if(ids.has(to)){
+   for(const pair of [from+'~'+to,to+'~'+from]){
+    paths.add(ROOT+'/friendships/'+pair);paths.add(ROOT+'/chatBlocks/'+pair);
+   }
+  }
+  const names=[...paths],exists=new Map(),destinations=new Set();
+  for(let i=0;i<names.length;i+=100){
+   const rows=firestore_('batchGet',{documents:names.slice(i,i+100),mask:{fieldPaths:['status']}});
+   for(const r of rows)if(r.found)exists.set(r.found.name,r.found.fields?.status?.stringValue||true);
+  }
+  for(const {from,to} of pairs.values()){
+   const keys=[from+'~'+to,to+'~'+from];
+   if(keys.some(k=>exists.has(ROOT+'/chatBlocks/'+k)))continue;
+   if(keys.some(k=>exists.get(ROOT+'/friendships/'+k)==='accepted'))destinations.add(to);
+  }
+  const sent=new Set(),invalid=[];
+  for(const row of devices){
+   const token=row.fields.token.stringValue;
+   if(sent.has(token)||!destinations.has(row.fields.uid.stringValue))continue;
+   const status=send_({token,data:{type:'message'},webpush:{headers:{TTL:'900',Urgency:'normal'}}});
+   if(status===410)invalid.push(del_(row));
+   else if(status===200)sent.add(token);
+   else if(status>=500||status===429)throw Error('Temporary notification delivery failure.');
+   else console.warn('Device could not receive a message alert. Check messaging permissions.');
+  }
+  if(invalid.length)commit_(invalid);
+  props.setProperty('lastMessageCheck',String(now));
+ }
 function studyHubTick(){
  const lock=LockService.getScriptLock();
  if(!lock.tryLock(1000))return;
  try{
   const props=PropertiesService.getScriptProperties(),now=Date.now();
-  try{reminders_(now,props)}
+  try{try{reminders_(now,props)}finally{messageAlerts_(now,props)}}
   finally{
    // Expiry is enforced in Rules immediately. The background sweep reclaims bytes every six hours.
    if(now-Number(props.getProperty('lastClean')||0)>=6*3600000){

@@ -162,10 +162,119 @@ if(kind==='items'&&!active?.records.some(r=>r.kind==='items'&&r.id===key&&r.uid=
   catch{toast('Some older activity may be missing until your next sign-in.')}
   return true;
  }
+// Route headers contain no previews. Only the selected conversation loads message content.
+ function directSession(w,state){
+  const id=state.id,ready=new Set(),halves={};
+  let stopped=false,heartbeat,expiry,presenceOff,viewing='',latestBeat=0;
+  const current=()=>!stopped&&active===state;
+  const people=()=>state.friends.filter(r=>r.status==='accepted').map(r=>r.to===id?r.from:r.to);
+  const dm=state.dm={index:[],blocks:[],seenAt:0,loaded:false,fault:false,update,presence,send,read,remove,block,report,mark};
+  function pulse(){
+   if(!current()||!people().length||document.visibilityState!=='visible'||!CampusTime.synced())return;
+   if(CampusTime.now()-latestBeat<85000)return;
+   latestBeat=CampusTime.now();
+   F.setDoc(doc('dmPresence/'+id),{at:F.serverTimestamp()}).catch(()=>{latestBeat=0});
+  }
+  function presence(peer){
+   if(viewing===peer)return;
+   presenceOff?.();clearTimeout(expiry);dm.seenAt=0;viewing=peer;
+   if(!peer||!current())return;
+   presenceOff=F.onSnapshot(doc('dmPresence/'+peer),s=>{
+    if(!current()||peer!==viewing)return;
+    dm.seenAt=CampusTime.ms(s.data()?.at);
+    clearTimeout(expiry);
+    const wait=dm.seenAt+135000-CampusTime.now();
+    if(wait>0)expiry=setTimeout(()=>{if(current()&&peer===viewing)Messages.status()},wait+2);
+    Messages.status();
+   },()=>{if(current()&&peer===viewing){dm.seenAt=0;Messages.status()}});
+  }
+  function update(incoming=false){
+   if(!current())return;
+   pulse();
+   if(w.loaded&&live()&&data.active===id)Messages.changed(incoming);
+  }
+  function vis(){if(document.visibilityState==='visible')update()}
+  document.addEventListener('visibilitychange',vis);
+  if(typeof setInterval==='function')heartbeat=setInterval(pulse,90000);
+  w.listeners.push(()=>{
+   stopped=true;presenceOff?.();clearTimeout(expiry);
+   if(heartbeat)clearInterval(heartbeat);
+   document.removeEventListener?.('visibilitychange',vis);
+   Messages.reset();
+  });
+  for(const name of ['chatBlocks','directIndex'])for(const field of ['from','to']){
+   const key=name+field;
+   const off=F.onSnapshot(by(name,field,id),snap=>{
+    if(!current())return;
+    const prior=halves[key]||[],wasReady=dm.loaded;
+    const rows=snap.docs.filter(d=>/^[\w~-]{1,310}$/.test(d.id)).map(d=>{
+     const v=d.data();
+     return {...v,key:d.id,createdAt:CampusTime.ms(v.createdAt),readAt:CampusTime.ms(v.readAt)};
+    });
+    halves[key]=rows;
+    ready.add(key);
+    dm.loaded=!dm.fault&&ready.size===4;
+    dm[name==='directIndex'?'index':'blocks']=[...(halves[name+'from']||[]),...(halves[name+'to']||[])];
+    if(!dm.loaded)return;
+    const known=new Set(prior.map(v=>v.key));
+    update(wasReady&&key==='directIndexto'&&rows.some(r=>!r.readAt&&!known.has(r.key)&&CampusTime.valid(r.createdAt,CampusTime.day)));
+   },()=>{
+    if(!current())return;
+    ready.delete(key);halves[key]=[];
+    dm.fault=true;dm.loaded=false;dm.index=[];update();
+   });
+   w.listeners.push(off);
+  }
+  const linked=peer=>current()&&dm.loaded&&people().includes(peer)&&!dm.blocks.some(r=>r.from===peer||r.to===peer);
+  async function send(to,body,image,audio){
+   if(!linked(to)||!CampusTime.synced())throw Error('Unavailable');
+   const ref=F.doc(col('directMessages')),b=F.writeBatch(db);
+   const pair={from:id,to,createdAt:F.serverTimestamp()};
+   b.set(ref,{...pair,body,image,audio});
+   b.set(doc('directIndex/'+ref.id),{...pair,readAt:null});
+   await b.commit();
+  }
+  async function read(row,peer){
+   if(!linked(peer)||!CampusTime.valid(row.createdAt,CampusTime.day))return;
+   const d=await get('directMessages/'+row.key);
+   if(!d||!linked(peer)||d.from!==row.from||d.to!==row.to||!CampusTime.valid(d.createdAt,CampusTime.day))return;
+   return {body:d.body,image:d.image,audio:d.audio};
+  }
+  async function mark(rows){
+   // Allow for the membership, friendship and block checks within each atomic write.
+   for(let i=0;i<rows.length;i+=2){
+    const b=F.writeBatch(db);
+    for(const r of rows.slice(i,i+2)){
+     if(!linked(r.from)||r.to!==id||r.readAt||!CampusTime.valid(r.createdAt,CampusTime.day))continue;
+     b.update(doc('directIndex/'+r.key),{readAt:F.serverTimestamp()});
+    }
+    await b.commit();
+   }
+  }
+  async function remove(key){
+   if(!current()||!dm.index.some(r=>r.from===id&&r.key===key))throw Error('Unavailable');
+   const b=F.writeBatch(db);b.delete(doc('directMessages/'+key));b.delete(doc('directIndex/'+key));await b.commit();
+  }
+  async function block(to,yes){
+   if(!current()||!valid(to)||to===id)throw Error('Unavailable');
+   const ref=doc('chatBlocks/'+id+'~'+to);
+   if(!yes)return F.deleteDoc(ref);
+   const b=F.writeBatch(db);
+   b.set(ref,{from:id,to,createdAt:F.serverTimestamp()});
+   const friend=state.friends.find(r=>r.to===to||r.from===to);
+   if(friend)b.delete(doc('friendships/'+friend.key));
+   await b.commit();
+  }
+  function report(to,reason){
+   if(!current()||!valid(to)||to===id)throw Error('Unavailable');
+   return F.setDoc(doc('chatReports/'+id+'~'+to),{from:id,to,reason,createdAt:F.serverTimestamp()});
+  }
+ }
  function listen(w,emit,failed){
   MarketDB.attach(F,db,w);
   const id=w.user.uid;
   const state=active={id,users:new Map(),walls:new Map(),stops:new Map(),records:[],lost:new Map(),versions:new Map(),friends:[],requests:[],ready:new Set(),data:{}};
+  directSession(w,state);
   state.activity=ActivityStore.attach(F,db,state,()=>active===state);
   state.timeline=TimelineStore.attach(F,db,state,()=>active===state,rebuild);
   const values=docs=>docs.filter(d=>/^[\w~-]{1,325}$/.test(d.id)).map(d=>({...d.data(),key:d.id}));
@@ -180,6 +289,7 @@ if(kind==='items'&&!active?.records.some(r=>r.kind==='items'&&r.id===key&&r.uid=
    const halves=[[],[]];
    [a,b].forEach((field,i)=>subscribe(by(name,field,id),name+i,items=>{
     halves[i]=items;state[target]=halves.flat();
+    if(name==='friendships')state.dm.update();
    }));
   }
   function rebuild(){
@@ -254,7 +364,7 @@ if(CampusTime.synced())for(const [key,d] of state.lost){
    if(document.visibilityState==='hidden'){asleep=true;return}
    if(active!==state||!asleep&&CampusTime.synced())return;
    asleep=false;
-   CampusTime.sync(F,db,id).then(()=>{if(active===state){state.loadReports(state.reportIndex||[]);rebuild();refreshExpiry()}}).catch(()=>{});
+   CampusTime.sync(F,db,id).then(()=>{if(active===state){state.loadReports(state.reportIndex||[]);rebuild();refreshExpiry();state.dm.update()}}).catch(()=>{});
   };
   document.addEventListener('visibilitychange',recover);window.addEventListener('online',recover);
   w.listeners.push(()=>{document.removeEventListener?.('visibilitychange',recover);window.removeEventListener?.('online',recover)});
@@ -378,12 +488,18 @@ state.loadReports=rows=>{
   const info=await get('accountDetails/'+id);
   if(!info)throw Error('Missing phone record.');
   await MarketDB.erase(F,db,id);
+  const sent=await all(by('directIndex','from',id));
+  for(let i=0;i<sent.length;i+=8){
+   const batch=F.writeBatch(db);
+   for(const row of sent.slice(i,i+8)){batch.delete(row.ref);batch.delete(doc('directMessages/'+row.id))}
+   await batch.commit();
+  }
   for(const item of await all(by('lostIndex','uid',id))){
    const b=F.writeBatch(db);b.delete(doc('lostItems/'+item.id));b.delete(item.ref);await b.commit();
   }
   await TimelineStore.erase(F,db,id);
   await ActivityStore.erase(F,db,id);
-  const refs=await Promise.all([all('users/'+id+'/wall'),...['campus uid','reminderDevices uid','friendships from','friendships to','rides host','rideRequests host','rideRequests student'].map(s=>{
+  const refs=await Promise.all([all('users/'+id+'/wall'),...['campus uid','chatBlocks from','reminderDevices uid','friendships from','friendships to','rides host','rideRequests host','rideRequests student'].map(s=>{
    const [name,field]=s.split(' ');return all(by(name,field,id));
   })]);
   const records=[];
@@ -397,7 +513,7 @@ state.loadReports=rows=>{
    const b=F.writeBatch(db);records.slice(i,i+100).forEach(r=>b.delete(r.ref));await b.commit();
   }
   const b=F.writeBatch(db);
-  b.delete(doc('timeChecks/'+id));
+  b.delete(doc('timeChecks/'+id));b.delete(doc('dmPresence/'+id));
   const username=(await get('users/'+id))?.username;
   if(username)b.delete(doc('usernames/'+username));
   b.delete(doc('phoneIndex/'+info.phone));b.delete(doc('accountDetails/'+id));b.delete(doc('users/'+id));
@@ -407,7 +523,11 @@ const prefKey=id=>'studyhub.reminder.'+id;
  function subscribed(){
   try{return active?Number(localStorage.getItem(prefKey(active.id)))||0:0}catch{return 0}
  }
- async function reminders(semester){
+ const chatPref=id=>'studyhub.chatPush.'+id;
+ function chatPush(){
+  try{return !!active&&localStorage.getItem(chatPref(active.id))==='yes'}catch{return false}
+ }
+ async function reminders(semester,messages=chatPush()){
   const state=active;
   if(!state)throw Error('Sign in to manage reminders.');
   const id=state.id;
@@ -418,16 +538,16 @@ const prefKey=id=>'studyhub.reminder.'+id;
   const device=localStorage.getItem(deviceKey)||crypto.randomUUID();
   const ref=doc('reminderDevices/'+id+'~'+device);
   localStorage.setItem(deviceKey,device);
-  if(!semester){
+  if(!semester&&!messages){
    await F.deleteDoc(ref);
-   localStorage.removeItem(prefKey(id));
+   localStorage.removeItem(prefKey(id));localStorage.removeItem(chatPref(id));
    await M.deleteToken(msg).catch(()=>{});
    return;
   }
   const token=await M.getToken(msg,{vapidKey:'BHFM-NFt-rHdxYK7O74ZbTHDe7obuSdNyjmxs8t6n1047X4n09ieLfD2zpiovE9j8gyS4N4lUeUm2w3RSPiocYs',serviceWorkerRegistration:reg});
   if(active!==state||!token)throw Error('Device registration failed.');
-  await F.setDoc(ref,{uid:id,token,semester,updatedAt:F.serverTimestamp()});
-  localStorage.setItem(prefKey(id),String(semester));
+  await F.setDoc(ref,{uid:id,token,semester,messages,updatedAt:F.serverTimestamp()});
+  localStorage.setItem(prefKey(id),String(semester));localStorage.setItem(chatPref(id),messages?'yes':'no');
  }
- return {subscribed,reminders,init,updateIdentity,checkNumber,phoneField,enrol,prepare,listen,save,act,erase,publishAttachment,readAttachment,removeNote,state:()=>active,duplicate,number};
+ return {subscribed,reminders,chatPush,init,updateIdentity,checkNumber,phoneField,enrol,prepare,listen,save,act,erase,publishAttachment,readAttachment,removeNote,state:()=>active,duplicate,number};
 })();

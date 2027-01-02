@@ -373,6 +373,44 @@ const flush=()=>new Promise(resolve=>setImmediate(resolve));
  b.run(`ui.feed='Friends'`);
  check(b.run(`feed().includes('Let’s study')`),'Friend feed shows post');
  check(b.run("who('alice').friendCount===1"),'Accepted count synced');
+ // Two isolated accounts. The inbox index must contain no private content.
+ for(const [c,id] of [[a,'bob'],[b,'alice']]){
+  c.run(`current='messages';ui.dmPeer='${id}';draw()`);
+  check(c.run(`Messages.linked('${id}')&&Messages.page().includes('dm-form')`),'Accepted friend opens a chat');
+ }
+ const inboxKeys=()=>[...documents.keys()].filter(k=>k.startsWith('directIndex/'));
+ a.submit('dmSend',{body:'Meet in the library?',upload:'data:image/jpeg;base64,QQ==',audio:'data:audio/webm;base64,QQ=='},'bob');await flush();
+ const directId=inboxKeys()[0]?.split('/').pop(),payload='directMessages/'+directId,header='directIndex/'+directId;
+ const privateRow=documents.get(payload);
+ check(privateRow?.body==='Meet in the library?'&&privateRow.image.startsWith('data:image/jpeg')&&privateRow.audio.startsWith('data:audio'),'Photo and voice in a private document');
+ check(Object.keys(documents.get(header)).sort().join(',')==='createdAt,from,readAt,to'&&b.run("Messages.bell().includes('1 unread')"),'Unread alert without message text');
+ check((await b.run("CampusStore.state().dm.read(CampusStore.state().dm.index[0],'alice')"))?.body===privateRow.body,'Recipient can load a fresh message');
+ await assert.rejects(b.run(`CampusStore.state().dm.remove('${directId}')`),/Unavailable/);
+ b.run(`document.visibilityState='hidden';Messages.acknowledge(['${directId}'])`);await flush();
+ check(!documents.get(header).readAt,'Background tab does not acknowledge');
+ b.run(`document.visibilityState='visible';Messages.acknowledge(['${directId}'])`);await flush();
+ check(documents.get(header).readAt&&!b.run("Messages.bell().includes('1 unread')")&&a.run("CampusStore.state().dm.index[0].readAt>0"),'Read receipt syncs to sender');
+ b.submit('dmReport',{reason:'Spam'},'alice');await flush();
+ const moderation=documents.get('chatReports/bob~alice');
+ check(moderation?.reason==='Spam'&&!('body' in moderation)&&!('audio' in moderation)&&!('image' in moderation),'Report carries only references and reason');
+ await a.run(`CampusStore.state().dm.remove('${directId}')`);await flush();
+ check(!documents.has(header)&&!documents.has(payload)&&b.run("CampusStore.state().dm.index.length===0"),'Sender deletion propagates to recipient');
+ await b.run("CampusStore.state().dm.send('alice','Expiring','','')");await flush();
+ const lastKey=inboxKeys()[0].split('/').pop();
+ a.run("CampusStore.state().dm.index[0].createdAt=CampusTime.now()-CampusTime.day;Messages.changed()");
+ check(!a.run("Messages.bell().includes('1 unread')")&&!await a.run("CampusStore.state().dm.read(CampusStore.state().dm.index[0],'bob')"),'24-hour boundary hides content before the sweep');
+ await b.run("CampusStore.state().dm.block('alice',true)");await flush();
+ check(b.run("Messages.ownBlock('alice')")&&a.run("Messages.blocked('bob')&&!Messages.linked('bob')&&!Messages.page().includes('dm-form')"),'Block closes open chats on both sides');
+ await assert.rejects(a.run("CampusStore.state().dm.send('bob','No','','')"),/Unavailable/);
+ await b.run("CampusStore.state().dm.block('alice',false)");await flush();
+ check(a.run("!Messages.linked('bob')&&!Messages.blocked('bob')"),'Unblocking does not restore an old friendship');
+ await b.run(`CampusStore.state().dm.remove('${lastKey}')`);await flush();
+ for(const c of [a,b])c.run("current='feed';ui.dmPeer='';draw()");
+ await b.run("Campus.action('request:alice')");await flush();
+ await a.run("Campus.action('accept:bob')");await flush();
+ check(a.run("Messages.linked('bob')"),'New acceptance restores chat');
+ const dmRules=read('firestore.rules').split('match /directMessages/{key}')[1].split('match /dmPresence/')[0];
+ check(dmRules.includes('allow get: if member() && party(resource.data)')&&dmRules.includes('friendsNow(resource.data.from,resource.data.to)')&&dmRules.includes("duration.value(24,'h')")&&!/owner\(|editor\(|allow list/.test(dmRules),'Body policy has no admin or collection access');
  check(a.run("Campus.dialog('menu:Sun')[1].includes('Sunday')||Campus.dialog('menu:Sun')[1].includes('Breakfast')"),'Menu editor');
  check(a.run("Campus.dialog('subjects')[1].includes('Save subjects')&&Campus.dialog('food:bonpizza')[1].includes('Bon Pizza')"),'Creator forms');
  b.run(`handle('heart','${post.id}');handle('repost','${post.id}');handle('savePost','${post.id}')`);await flush();
@@ -595,5 +633,36 @@ const flush=()=>new Promise(resolve=>setImmediate(resolve));
  check(!documents.has('users/bob')&&!documents.has('accountDetails/bob')&&!documents.has('phoneIndex/'+numberFor('bob')),'Explicit deletion clears the profile and lock');
  check(documents.has('phoneIndex/'+numberFor('alice')),'Deleting one account leaves other locks intact');
  deleted.close();
+ // The scheduled worker receives projected fields only. No actual requests.
+ const worker=vm.createContext({});
+ vm.runInContext(read('scheduler.gs'),worker);
+ const sentPush=[],removals=[],clock=Date.now(),properties=new Map();
+ const props={getProperty:k=>properties.get(k),setProperty:(k,v)=>properties.set(k,v)};
+ const friendAlert=(to,seen=false)=>({fields:{from:{stringValue:'alice'},to:{stringValue:to},
+  createdAt:{timestampValue:new Date(clock-10000).toISOString()},readAt:seen?{timestampValue:new Date(clock).toISOString()}:{nullValue:null}}});
+ const device=(id,on)=>({fields:{uid:{stringValue:id},messages:{booleanValue:on},token:{stringValue:'test-'+id}}});
+ const root=vm.runInContext('ROOT',worker);
+ worker.queryDocs_=(name,fields,filter)=>{
+  check(!fields.some(f=>['image','body','audio'].includes(f)),'Worker never requests private content');
+  if(name==='directIndex')return [friendAlert('bob'),friendAlert('bob'),friendAlert('blocked'),friendAlert('read',true),friendAlert('off'),friendAlert('pending')];
+  if(name==='directMessages'){
+   check(Date.parse(filter.value.timestampValue)===clock-86400000,'Expiry uses a full day');
+   return [{name:root+'/directMessages/old',updateTime:'sample'}];
+  }
+  assert.equal(name,'reminderDevices');
+  return filter.value.arrayValue.values.map(k=>device(k.stringValue,k.stringValue!=='off'));
+ };
+ worker.firestore_=(verb,body)=>{
+  if(verb==='commit'){removals.push(...body.writes.map(v=>v.delete));return []}
+  assert.equal(verb,'batchGet');
+  return body.documents.filter(k=>k.includes('/friendships/alice~')||k.endsWith('/chatBlocks/blocked~alice'))
+   .map(name=>({found:{name,fields:{status:{stringValue:name.endsWith('pending')?'pending':'accepted'}}}}));
+ };
+ worker.send_=msg=>{sentPush.push(msg);return 200};
+ worker.messageAlerts_(clock,props);
+ check(sentPush.length===1&&sentPush[0].token==='test-bob'&&JSON.stringify(sentPush[0].data)==='{"type":"message"}','One generic alert for the opted-in unread recipient only');
+ check(properties.get('lastMessageCheck')===String(clock),'Completed alert check advances the cursor');
+ worker.expired_('directMessages',clock-86400000,'directIndex');
+ check(removals.join()===root+'/directMessages/old,'+root+'/directIndex/old','Cleanup removes both the payload and index');
  console.log(checks+' sync and isolation checks passed');
 })().catch(e=>{console.error(e);process.exitCode=1});

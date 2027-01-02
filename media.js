@@ -138,7 +138,7 @@ const types={camera:'Camera',microphone:'Microphone',notifications:'Notification
   const s=session;if(!s?.photo)return;
   const box=s.target;
   if(!box.isConnected){closeCamera();toast('Reopen the composer to take another photo.');return}
-  const url=$('[name=imageUrl]',box);clearTimeout(url.delay);url.value='';
+  const url=$('[name=imageUrl]',box);if(url){clearTimeout(url.delay);url.value=''}
   delete box.dataset.loading;$('[data-photo]',box).value='';
   $('[name=upload]',box).value=s.photo;preview(box,s.photo);closeCamera();
  }
@@ -172,7 +172,7 @@ const limit=60;
   clearInterval(r.timer);stop(r.stream);
   const type=r.device.mimeType||r.chunks[0]?.type||'audio/webm';
   const blob=new Blob(r.chunks,{type});
-  if(!blob.size||blob.size>1000000){
+  if(!blob.size||blob.size>r.budget){
    cancelVoice();toast(!blob.size?'No audio received. Try recording again.':'This recording is too large. Try a shorter note.');return;
   }
   const reader=new FileReader();
@@ -185,7 +185,8 @@ const limit=60;
  }
  async function record(box){
   if(recording||session)return;
-  const r=recording={box,chunks:[],bytes:0};
+  const direct=box.closest?.('form')?.dataset.form==='dmSend';
+  const r=recording={box,chunks:[],bytes:0,budget:direct?449900:1000000};
   box.dataset.loading='voice';
   const status=$('.voice-status',box);
   $('.record',box).hidden=true;$('.stop',box).hidden=false;
@@ -202,7 +203,7 @@ const limit=60;
    r.device.ondataavailable=e=>{
     if(recording!==r||!e.data.size)return;
     r.chunks.push(e.data);r.bytes+=e.data.size;
-    if(r.bytes>850000&&r.device.state==='recording')stopVoice();
+    if(r.bytes>r.budget*.85&&r.device.state==='recording')stopVoice();
    };
    r.device.onerror=e=>{if(r===recording){cancelVoice();problem(e.error,'microphone')}};
    r.device.onstop=()=>finish(r);

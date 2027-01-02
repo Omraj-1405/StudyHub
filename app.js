@@ -151,22 +151,29 @@ function shell(){
  document.body.dataset.accent=u.accent;Campus.applyTheme();
  const group=(name,keys)=>`<div class="nav-group"><div class="eyebrow">${name}</div>${keys.map(k=>btn('nav',k,icon(k,19)+`<span>${esc(pages[k])}</span>`,current===k?'active':'','',current===k?'aria-current="page"':'')).join('')}</div>`;
  $('#rail').innerHTML=`<div class="brand">${btn('nav','dashboard','<img src="./assets/mark.svg" width="38" height="38" alt=""><span>StudyHub<small>Campus OS</small></span>')}${ib('drawer','','close','Close menu','mobile')}</div>
- <nav>${group('Workspace',['dashboard','feed','friends','discuss'])}${group('Academics',['vault','labs','calendar','grades'])}${group('Campus',['lost','marketplace','rides','mess','profile'])}</nav>
+ <nav>${group('Workspace',['dashboard','feed','friends','messages','discuss'])}${group('Academics',['vault','labs','calendar','grades'])}${group('Campus',['lost','marketplace','rides','mess','profile'])}</nav>
  <div class="rail-card panel"><div class="between"><span class="eyebrow">JUET Guna ID</span>${icon('profile',17)}</div>${author(u,esc(u.branch)+' · '+esc(u.roll||'Year '+u.year),36)}${socials(u)}</div>`;
  $('#top').innerHTML=`${ib('drawer','','menu','Open menu','mobile')}<h1>${esc(pages[current])}</h1>
  ${btn('open','palette',icon('search',17)+'<span>Search StudyHub…</span><kbd>'+(navigator.platform.includes('Mac')?'⌘ K':'Ctrl K')+'</kbd>','trigger','Search StudyHub')}
- ${typeof Cloud==='undefined'?'':Cloud.syncTag()}${socials(u,'top-social')}<div class="top-tools">${ib('open','privacy','shield','Permissions & Privacy')}${ib('accent','','theme','Change accent colour','paint')}${ib('light','','sun','Theme · '+Campus.mode()+' · Switch mode','theme-mode')}</div>
+ ${typeof Cloud==='undefined'?'':Cloud.syncTag()}${socials(u,'top-social')}<div class="top-tools"><span id="dm-bell">${Messages.bell()}</span>${ib('open','privacy','shield','Permissions & Privacy')}${ib('accent','','theme','Change accent colour','paint')}${ib('light','','sun','Theme · '+Campus.mode()+' · Switch mode','theme-mode')}</div>
  <div class="chip">${avatar(u,34)}${btn('open','accountMenu',`<span>${esc(u.name.split(' ')[0])}</span>${icon('down',14)}`,'','Profile and accounts')}</div>`;
 }
 function draw(){
  const position=SmartFeed.anchor();
  const foodMenu=$('.directory-food');
  if(foodMenu)ui.foodOpen=foodMenu.open;
+ const composerBefore=current==='messages'&&main.dataset.owner===data.active?$('#dm-form'):null;
+ Messages.sync();
  const keep=current==='feed'&&main.dataset.owner===data.active&&main.dataset.page==='feed'?$('#composer'):null;
  shell();main.dataset.page=current;main.dataset.owner=data.active;
  Marketplace.sync();
  main.innerHTML=views[current]();
  Marketplace.drawn();
+ if(current==='messages'){
+  const next=$('#dm-form');
+  if(next&&composerBefore&&next.dataset.id===composerBefore.dataset.id)next.replaceWith(composerBefore);
+  Messages.renderLog();
+ }
  if(keep&&$('#composer'))$('#composer').replaceWith(keep);
  if(overlay&&!['feedback','editItem','newItem','changeText'].includes(overlay.kind))paintModal();
  if(overlay?.kind==='feedback'&&feedbackUntil()<=CampusTime.now())closeModal();
@@ -191,6 +198,7 @@ function route(){
  overlay=null;backStack=[];if(modal.open)modal.close();drawer(false);
  const [key,id]=location.hash.slice(1).split('/');
  current=Object.hasOwn(pages,key)?key:'dashboard';
+ if(current==='messages')ui.dmPeer=id||'';
  if(current==='calendar'&&/^\d{4}-\d{2}-\d{2}$/.test(id)&&Number.isFinite(Date.parse(id))){
   ui.date=id;
   const sem=Number(location.hash.split('/')[2]);if(sem>=1&&sem<=8)ui.collegeSemester=sem;
@@ -198,6 +206,7 @@ function route(){
  Activity.route();
  document.title=pages[current]+' · StudyHub - Campus OS (JUET Guna)';
  draw();window.scrollTo(0,0);main.focus({preventScroll:true});
+ if(current==='messages')return;
  if(Activity.visible()){void Activity.load();return}
  if(current==='calendar'&&id)return;
  if(current==='rides'&&id){
@@ -253,6 +262,7 @@ function closeModal(){
  if(overlay?.deep)history.replaceState(null,'','#'+current);
  overlay=backStack.pop()||null;
  if(overlay)paintModal(true);else if(modal.open)modal.close();
+ Messages.resume();
 }
 function closeAll(){
  Photo.cancel();
@@ -275,7 +285,7 @@ function reportJPEG(canvas){
  throw Error('Choose a smaller photo.');
 }
 function uploadJPEG(canvas,el){
- return ['newItem','editItem'].includes(el.closest('form')?.dataset.form)?reportJPEG(canvas):canvas.toDataURL('image/jpeg',.7);
+ return ['newItem','editItem','dmSend'].includes(el.closest('form')?.dataset.form)?reportJPEG(canvas):canvas.toDataURL('image/jpeg',.7);
 }
 function imageField(url=true){
  return `<div class="photo-field stack tight"><div class="row wrap"><label class="file-btn">${icon('image',17)}Upload Image<input aria-label="Upload image" type="file" accept="image/*" data-photo></label>
@@ -324,7 +334,7 @@ function idCard(u){
  <div class="id-main">${avatar(u,86)}<div><h2>${esc(u.name)}${Campus.badge(u)}</h2>${u.username?`<div class="public-handle">@${esc(u.username)}</div>`:''}<div>${esc(u.branch)} · Year ${esc(u.year)}${self&&Academics.term()?` · Semester ${Academics.planFor().semester}`:''}</div><small>${esc(u.roll||(live()&&!self?'Private roll number':'Roll number not set'))}</small></div></div>
  <p>${esc(campus)}</p><p class="bio">${nl(u.bio)}</p>${socials(u)}
  <div class="id-stats">${[[u.friendCount??u.friends.length,'Friends'],[ownPosts(u.id).length,'Posts'],[karma(u.id),'Karma']].map(([v,n])=>`<div><b>${v}</b><small>${n}</small></div>`).join('')}</div>
- ${self?btn('open','edit',icon('edit',16)+'Edit Profile &amp; Links','primary'):friendBtn(u.id)}</section>`;
+ ${self?btn('open','edit',icon('edit',16)+'Edit Profile &amp; Links','primary'):`<div class="row wrap">${Messages.shortcut(u.id)}${friendBtn(u.id)}</div>`}</section>`;
 }
 function profilePage(){
  if(Activity.visible())return Activity.page();
@@ -447,7 +457,7 @@ function peerResults(){
  return `<article class="panel block student stack"><div class="between">${author(u,'',46)}${ranked?tag('#'+(i+1),'gold'):''}</div>
  <div class="row wrap">${u.skills.map(s=>tag(s,'slate')).join('')}</div>
  <p class="muted">${esc(u.bio)}</p>${socials(u)}
- <div class="between"><small class="row">${icon('star',15)}${karma(u.id)} karma</small>${friendBtn(u.id)||tag('You')}</div></article>`;
+ <div class="between"><small class="row">${icon('star',15)}${karma(u.id)} karma</small>${friendBtn(u.id)||tag('You')}</div>${Messages.shortcut(u.id)}</article>`;
  }).join('')||blank('No students found',live()&&data.people.length===1?'New students appear here once they complete their profiles.':'Try another name or skill.');
 }
 const hot=t=>score(t)/Math.pow(2+(Date.now()-t.time)/3600000,1.15);
@@ -687,7 +697,293 @@ function dashboard(){
  </div></div>
  <section class="stack sub-section">${heading('Quick actions')}<div class="quick">${Object.keys(pages).slice(1).map(k=>btn('nav',k,icon(k)+esc(pages[k]),'panel')).join('')}</div></section>`;
 }
-const views={dashboard,feed,friends:directory,discuss:forum,vault,labs,calendar,grades,lost,marketplace:Marketplace.page,rides:Campus.rides,mess,profile:profilePage};
+// Keep direct chat state separate from feed drafts and other accounts.
+const Messages=(()=>{
+  let key='',peer='',query='',section='All',limit=20,life=0,timer,observer;
+  const bodies=new Map(),waiting=new Set(),reading=new Set(),failed=new Set();
+  const backend=()=>live()?CampusStore.state()?.dm:null;
+  const ready=()=>!live()||!!backend()?.loaded&&CampusTime.synced();
+  const blocks=()=>live()?backend()?.blocks||[]:data.dmBlocks||[];
+  const ownBlock=id=>blocks().some(r=>mine(r.from)&&r.to===id);
+  const blocked=id=>ownBlock(id)||blocks().some(r=>mine(r.to)&&r.from===id);
+  function linked(id){
+   if(!id||!ready()||!who(id)||mine(id)||blocked(id))return false;
+   if(!live())return isFriend(id)&&who(id).friends?.includes(data.active);
+   return CampusStore.state().friends.some(r=>r.status==='accepted'&&((mine(r.from)&&r.to===id)||(mine(r.to)&&r.from===id)));
+  }
+  const other=r=>mine(r.from)?r.to:r.from;
+  const visible=r=>(mine(r.from)||mine(r.to))&&CampusTime.valid(r.createdAt,CampusTime.day);
+  const all=()=>ready()?(live()?backend().index:data.directMail||[]).filter(visible).sort((a,b)=>b.createdAt-a.createdAt||b.key.localeCompare(a.key)):[];
+  const incoming=r=>mine(r.to)&&!r.readAt;
+  const unread=()=>all().filter(r=>incoming(r)&&linked(r.from));
+  const command=(op,id,content,cls='secondary',label='')=>btn('dm',op+':'+id,content,cls,label);
+  const count=n=>n?`<span class="dm-count">${n>99?'99+':n}</span>`:'';
+  function bell(){
+   const n=unread().length;
+   return command('inbox','',icon('bell',19)+count(n),'icon-btn dm-bell','Message notifications'+(n?' · '+n+' unread':''));
+  }
+  function shortcut(id){
+   return linked(id)?command('open',id,icon('messages',16)+'Message','secondary','Message '+who(id).name):'';
+  }
+  function reset(){
+   life++;observer?.disconnect();clearTimeout(timer);bodies.clear();waiting.clear();reading.clear();failed.clear();
+   limit=20;peer='';key='';query='';section='All';
+  }
+  function sync(){
+   const account=(live()?'live':'demo')+':'+data.active;
+   if(key!==account){reset();key=account}
+   const next=current==='messages'&&linked(ui.dmPeer)?ui.dmPeer:'';
+   if(next!==peer){
+    life++;observer?.disconnect();bodies.clear();failed.clear();waiting.clear();reading.clear();
+    peer=next;limit=20;
+    if(peer){section='All';query=''}
+   }
+   backend()?.presence(peer);
+   expire();
+  }
+  function expire(){
+   clearTimeout(timer);
+   const list=all();
+   const validIds=new Set(list.map(r=>r.key));
+   for(const id of bodies.keys())if(!validIds.has(id))bodies.delete(id);
+   if(!list.length)return;
+   timer=setTimeout(()=>{
+    if(!live()&&data.directMail){data.directMail=data.directMail.filter(r=>CampusTime.valid(r.createdAt,CampusTime.day));save()}
+    changed(false);
+   },Math.max(1,list.at(-1).createdAt+CampusTime.day-CampusTime.now()+1));
+  }
+  function changed(newMail=false){
+   if(!me())return;
+   const old=peer;sync();
+   const place=$('#dm-bell');if(place)place.innerHTML=bell();
+   if(newMail&&unread().some(r=>r.from!==peer)&&document.visibilityState==='visible')toast('New message · Open Messages to read it.');
+   if(current==='marketplace'&&ui.marketTab==='Messages')Marketplace.receive();
+   if(current==='friends'&&!overlay&&$('#results'))$('#results').innerHTML=peerResults();
+   if(current!=='messages')return;
+   if(old!==peer||!$('#dm-people')||!!peer!==!!$('#dm-form')){
+    if(old&&!peer){Studio.dispose();if(overlay?.kind==='dmDialog')closeAll()}
+    draw();return;
+   }
+   updatePeople();renderLog();
+  }
+  function status(){
+   const el=$('#dm-presence');if(!el)return;
+   const active=live()&&ready()&&CampusTime.valid(backend()?.seenAt,135000);
+   el.classList.toggle('online',active);
+   el.textContent=live()?(active?'Online':'Offline'):'Local demo';
+  }
+  function contacts(){
+   if(backend()?.fault)return blank('Inbox unavailable','Reload StudyHub to reconnect.');
+   if(!ready())return blank('Connecting to your inbox…');
+   const recent=new Map(),totals=new Map();
+   for(const r of all()){
+    const id=other(r);
+    if(!recent.has(id))recent.set(id,r);
+    if(incoming(r))totals.set(id,(totals.get(id)||0)+1);
+   }
+   const list=data.people.filter(u=>!mine(u.id)&&(section==='Blocked'?ownBlock(u.id):linked(u.id)&&(section!=='Unread'||totals.has(u.id)))&&contains(u.name+' '+(u.username||''),query))
+    .sort((a,b)=>(recent.get(b.id)?.createdAt||0)-(recent.get(a.id)?.createdAt||0)||a.name.localeCompare(b.name));
+   return list.map(u=>{
+    const r=recent.get(u.id),blockedHere=ownBlock(u.id);
+    const initials=u.name.split(/\s+/).slice(0,2).map(n=>n[0]).join('').toUpperCase();
+    const photo=u.photo&&!Campus.locked(u)?`<img alt="" src="${esc(u.photo)}">`:esc(initials);
+    const summary=blockedHere?'Unblock':!r?'Start a chat':mine(r.from)?r.readAt?'Read ✓✓':'Sent ✓':r.readAt?'Conversation':'New message';
+    return command(blockedHere?'unblock':'open',u.id,`<span class="dm-pic">${photo}</span><span class="dm-ident"><strong>${esc(u.name)}</strong><small>${summary}</small></span><span class="dm-trail">${r&&!blockedHere?timeLabel(r.createdAt):''}${!blockedHere?count(totals.get(u.id)):icon('shield',16)}</span>`,'dm-person'+(peer===u.id?' selected':''));
+   }).join('')||blank(query?'No matches':section==='Blocked'?'Nobody blocked':section==='Unread'?'You’re all caught up':'No accepted friends yet',section==='All'&&!query?'Add friends in the directory to start a chat.':'');
+  }
+  function updatePeople(){
+   const list=$('#dm-people');if(list)list.innerHTML=contacts();
+   const dot=$('#dm-unread');if(dot)dot.innerHTML=count(unread().length);
+  }
+  function compose(){
+   return `<form id="dm-form" class="dm-form stack tight" data-form="dmSend" data-id="${esc(peer)}">
+    <details><summary>${icon('image',16)} Photo ${icon('mic',16)} Voice note</summary>
+     <div class="dm-attachments stack tight"><div class="photo-field stack tight">
+     <div class="row wrap"><label class="file-btn">${icon('image',15)}Upload photo<input type="file" data-photo accept="image/*" aria-label="Upload chat photo"></label>
+     ${btn('media','openCamera',icon('camera',15)+'Take photo','secondary')}</div>
+     <input type="hidden" name="upload"><div class="preview" hidden><img alt="Chat photo preview">${ib('clearImage','','close','Remove photo')}</div></div>
+     ${Studio.tools()}</div></details>
+    <div class="dm-write"><textarea maxlength="2000" rows="1" aria-label="Private message" name="body" placeholder="Write a message…"></textarea>
+     <button type="submit" aria-label="Send message" class="primary">${icon('send',19)}<span>Send</span></button></div>
+    <small>Each message disappears after 24 hours.</small></form>`;
+  }
+  function page(){
+   const u=peer?who(peer):null;
+   const selected=live()&&CampusStore.chatPush()&&globalThis.Notification?.permission==='granted';
+   return `<div class="dm-grid ${u?'dm-open':''}">
+    <section class="panel dm-inbox stack">
+     <div class="between"><h2>Messages <span id="dm-unread">${count(unread().length)}</span></h2>${ib('nav','friends','friends','Find friends')}</div>
+     <label class="searchbox">${icon('search',16)}<input type="search" id="dm-query" aria-label="Search friends" placeholder="Search friends" value="${esc(query)}"></label>
+     <div class="tabs">${['All','Unread','Blocked'].map(t=>command('tab',t,t,t===section?'selected':'')).join('')}</div>
+     <div id="dm-people">${contacts()}</div>
+     <div class="dm-settings">${live()?command('alerts',selected?'off':'on',icon('bell',16)+(selected?'Turn off message alerts':'Enable message alerts'),'secondary'):'<small>Demo chats stay in this browser. Sign in for private messaging.</small>'}
+     ${live()?'<small>Device alerts omit names and message content. Delivery may take a few minutes.</small>':''}</div>
+    </section>
+    <section class="panel dm-room">${u?`<header class="dm-head">
+     ${ib('dm','back:','prev','Back to inbox','dm-back')}
+     ${author(u,'<span id="dm-presence">Checking status…</span>',40)}
+     <div class="row">${ib('dm','report:'+u.id,'flag','Report user')}${ib('dm','block:'+u.id,'shield','Block user')}</div>
+    </header><div role="log" aria-label="Private conversation" aria-live="polite" id="dm-log"></div>${compose()}`:
+    `<div class="dm-empty"><span>${icon('messages',35)}</span><h2>${ui.dmPeer&&!ready()?'Connecting…':ui.dmPeer?'Chat unavailable':'Message a friend'}</h2><p class="muted">Choose an accepted friend to share a photo, send a voice note or chat. Messages expire in 24 hours.</p>${btn('nav','friends','Find friends','secondary')}</div>`}</section></div>`;
+  }
+  function bubble(r){
+   const v=live()?bodies.get(r.key):r,out=mine(r.from);
+   if(!v)return failed.has(r.key)?command('retry',r.key,'Retry loading message','text-btn'):'<small class="dm-wait">Loading message…</small>';
+   return `<article class="dm-bubble ${out?'out':'in'}" data-letter="${esc(r.key)}">
+     ${v.image?picture(v.image,'Private chat photo'):''}${Studio.playback(v.audio)}
+     ${v.body?`<p>${SharedLinks.richText(v.body,nl)}</p>`:''}
+     <footer>${timeLabel(r.createdAt)}${out?`<span class="${r.readAt?'dm-read':''}">${r.readAt?'✓✓ Read':'✓ Sent'}</span>${ib('dm','remove:'+r.key,'trash','Delete my message')}`:''}</footer></article>`;
+  }
+  const activeRows=()=>all().filter(r=>other(r)===peer);
+  function acknowledge(ids){
+   if(overlay||document.visibilityState==='hidden'||!linked(peer)||!ids.length)return;
+   const rows=activeRows().filter(r=>ids.includes(r.key)&&incoming(r)&&!reading.has(r.key));
+   if(!rows.length)return;
+   if(!live()){
+    rows.forEach(r=>r.readAt=CampusTime.now());save();changed();return;
+   }
+   rows.forEach(r=>reading.add(r.key));
+   const token=life;
+   backend().mark(rows).catch(()=>{if(token===life)toast('Read receipts will retry when you reopen this chat.')})
+    .finally(()=>{if(token===life)rows.forEach(r=>reading.delete(r.key))});
+  }
+  function observe(log){
+   observer?.disconnect();
+   const token=life;
+   if(!log||!peer||typeof IntersectionObserver==='undefined')return;
+   observer=new IntersectionObserver(entries=>{
+    if(token!==life||!log.isConnected)return;
+    acknowledge(entries.filter(e=>e.isIntersecting&&e.target.isConnected).map(e=>e.target.dataset.letter));
+   },{threshold:0.1});
+   for(const el of $$('.dm-bubble.in',log))observer.observe(el);
+  }
+  function renderLog(){
+   if(!peer||!linked(peer))return;
+   status();
+   const log=$('#dm-log');if(!log)return;
+   const list=activeRows(),items=list.slice(0,limit).reverse(),token=life;
+   if(live()){
+    const need=items.filter(r=>!bodies.has(r.key)&&!waiting.has(r.key)&&!failed.has(r.key));
+    if(need.length){
+     need.forEach(r=>waiting.add(r.key));
+     Promise.all(need.map(async r=>{
+      let message;
+      try{message=await backend().read(r,peer)}catch{}
+      if(token!==life)return;
+      waiting.delete(r.key);
+      if(!activeRows().some(x=>x.key===r.key))return;
+      if(message)bodies.set(r.key,message);else failed.add(r.key);
+     })).then(()=>{if(token===life)renderLog()});
+    }
+   }
+   const down=log.scrollHeight-log.scrollTop-log.clientHeight<90;
+   const html=(list.length>limit?command('older','','Earlier messages','text-btn'):'')+
+    (items.map(bubble).join('')||'<div class="dm-empty"><span>'+icon('messages',27)+'</span><strong>Start a conversation</strong><small>Only you and your friend can open this chat in StudyHub.</small></div>');
+   if(log.dmContent!==html){
+    // Preserve a playing voice note and the reader's scroll position when receipts arrive.
+    const scroll=log.scrollHeight-log.scrollTop;
+    const prior=new Map($$('audio',log).map(a=>[a.closest('[data-letter]')?.dataset.letter,a]));
+    log.innerHTML=html;log.dmContent=html;
+    for(const a of $$('audio',log)){
+     const old=prior.get(a.closest('[data-letter]')?.dataset.letter);
+     if(old&&!old.paused)a.replaceWith(old);
+    }
+    if(down||!log.dataset.started)log.scrollTop=log.scrollHeight;else log.scrollTop=log.scrollHeight-scroll;
+    log.dataset.started='1';
+   }
+   observe(log);
+  }
+  function dialog(id){
+   const [op,to]=id.split(':'),u=who(to);
+   if(op==='report'&&u)return ['Report '+esc(u.name),form('dmReport',
+    '<p>Only the owner receives the account names and reason. No conversation, photos or audio are attached.</p>'+
+    select('Reason','reason',['Spam','Harassment','Scam','Inappropriate content','Other'],'Spam'),'Submit report',to)];
+   const labels={block:['Block '+(u?.name||'this account')+'?','This removes your friendship and stops new messages across StudyHub. You can unblock this person from Messages.','Block'],
+    unblock:['Unblock this account?','You’ll be able to send friend requests again. A new request is needed to chat.','Unblock'],
+    remove:['Delete this message?','This removes your message and any attachments for both people.','Delete']};
+   const [title,text,label]=labels[op];
+   return [esc(title),`<div class="stack"><p>${text}</p><div class="form-end">${btn('close','','Cancel','secondary')}${command('confirm',id,label,op==='unblock'?'primary':'danger')}</div></div>`];
+  }
+  async function submitMessage(el,f){
+   const to=el.dataset.id,from=data.active,report=el.dataset.form==='dmReport';
+   if(!linked(to)||!report&&to!==peer)return toast('Messaging requires an accepted friendship.');
+   const body=f.body||'',image=f.upload||'',audio=f.audio||'';
+   if(!report){
+    SharedLinks.check(body);
+    if(!body&&!image&&!audio)return toast('Write a message or add a photo or voice note.');
+    if(body.length>2000||image.length>266687||audio.length>600000)return toast('Try a shorter message or recording.');
+   }
+   const generation=life;
+   el.dataset.loading='1';
+   const controls=[...(el.elements||[])].filter(i=>!i.disabled);
+   controls.forEach(c=>c.disabled=true);
+   try{
+    if(report){
+     if(live())await backend().report(to,f.reason);
+     else{data.localReports??=[];data.localReports.push({from,to,reason:f.reason});if(!save())return}
+     if(generation===life){closeModal();toast(live()?'Report sent to the StudyHub owner.':'Demo report saved on this device.')}
+     return;
+    }
+    if(live())await backend().send(to,body,image,audio);
+    else{
+     data.directMail??=[];
+     data.directMail.push({key:uid(),from,to,body,image,audio,createdAt:CampusTime.now(),readAt:0});
+     if(!save())return;
+    }
+    if(life!==generation)return;
+    if(el.isConnected)el.outerHTML=compose();
+    changed();
+    const log=$('#dm-log');if(log)log.scrollTop=log.scrollHeight;
+   }catch{toast('Could not send. Check your connection and friendship status.')}
+   finally{delete el.dataset.loading;controls.forEach(c=>c.disabled=false)}
+  }
+  async function action(id,el){
+   const [op,target,value]=id.split(':');
+   if(op==='inbox'||op==='back'){section=op==='inbox'&&unread().length?'Unread':'All';query='';return nav('messages')}
+   if(op==='open'&&linked(target))return nav('messages',target);
+   if(op==='tab'){section=target;query='';return draw()}
+   if(op==='older'){limit+=20;return renderLog()}
+   if(op==='retry'){failed.delete(target);return renderLog()}
+   if(['block','unblock','remove','report'].includes(op))return openModal('dmDialog',id);
+   if(el)el.disabled=true;
+   try{
+    if(op==='alerts'&&live()){
+     const yes=target==='on';
+     if(yes&&(!globalThis.Notification||await Notification.requestPermission()!=='granted'))return toast('Enable notifications in site settings to receive message alerts.');
+     await CampusStore.reminders(CampusStore.subscribed(),yes);
+     draw();return toast(yes?'Message alerts enabled on this device.':'Message alerts turned off.');
+    }
+    if(op!=='confirm'||overlay?.kind!=='dmDialog'||overlay.id!==target+':'+value)return;
+    if(target==='remove'){
+     if(!activeRows().some(r=>r.key===value&&mine(r.from)))return closeModal();
+     if(live())await backend().remove(value);
+     else{data.directMail=data.directMail.filter(r=>r.key!==value);if(!save())return}
+     bodies.delete(value);closeAll();changed();return toast('Message deleted.');
+    }
+    if(mine(value)||!who(value)&&!ownBlock(value))return;
+    const yes=target==='block';
+    if(live())await backend().block(value,yes);
+    else{
+     const u=me(),v=who(value);
+     data.dmBlocks=(data.dmBlocks||[]).filter(b=>!(mine(b.from)&&b.to===value));
+     if(yes){
+      data.dmBlocks.push({from:u.id,to:value});
+      u.friends=u.friends.filter(x=>x!==value);v.friends=v.friends.filter(x=>x!==u.id);
+      data.requests=(data.requests||[]).filter(x=>!((mine(x.from)&&x.to===value)||(mine(x.to)&&x.from===value)));
+     }
+     if(!save())return;
+    }
+    section=yes?'All':'Blocked';query='';closeAll();
+    if(current==='messages')nav('messages');else draw();
+    toast(yes?'Account blocked.':'Account unblocked.');
+   }catch{toast('Could not finish that action. Check your connection or device permissions.')}
+   finally{if(el)el.disabled=false}
+  }
+  function filter(value){query=value;updatePeople()}
+  function resume(){if(current==='messages'&&peer)observe($('#dm-log'))}
+  return {page,dialog,action,filter,submitMessage,reset,changed,sync,renderLog,linked,blocked,ownBlock,shortcut,bell,status,resume,acknowledge};
+})();
+const views={dashboard,feed,friends:directory,messages:Messages.page,discuss:forum,vault,labs,calendar,grades,lost,marketplace:Marketplace.page,rides:Campus.rides,mess,profile:profilePage};
 function suggestions(q=''){
  const items=[
  ...Object.entries(pages).map(([id,t])=>[id,t,'Page',id,'']),
@@ -706,6 +1002,7 @@ function modalView({kind,id}){
  switch(kind){
  case 'feedback':return ['Campus feedback',form('feedback','<small>Only the admin will see your name and feedback. Your submission expires after 48 hours.</small>'+area('Your suggestion','body','','required rows="5" maxlength="6000" autofocus')+'<small id="word-meter" aria-live="polite">0 / 100 words</small>','Send feedback')];
  case 'changeText':case 'dropText':return textDialog(kind,id);
+ case 'dmDialog':return Messages.dialog(id);
  case 'activityDelete':return Activity.confirm(id);
  case 'privacy':return ['Device access',Studio.privacy()];
  case 'palette':return ['Search StudyHub',`<div class="stack"><label class="searchbox">${icon('search')}<input autofocus type="search" id="cmd" placeholder="Pages, subjects, people, notes, posts or discussions…" aria-label="Search everything"></label><div id="suggestions">${suggestions()}</div><small>↑ ↓ to navigate · Enter to open · Esc to close</small></div>`,'palette'];
@@ -774,6 +1071,7 @@ function handle(action,id,el){
  case 'changeText':case 'dropText':if(writtenObject(id))return openModal(action,id);return;
  case 'reminders':return reminderChoice(Number(id),el);
  case 'removeText':return modifyText(id);
+ case 'dm':return Messages.action(id,el);
  case 'activity':return Activity.action(id,el);
  case 'timeline':return SmartFeed.action(id,el);
  case 'cloud':return Cloud.action(id);
@@ -868,6 +1166,7 @@ function submit(formEl){
  if(['post','comment','newThread','reply','newNote','edit','newItem','editItem','campus','market','changeText','feedback'].includes(kind)){
   for(const [k,v] of Object.entries(f))if(!['upload','audio'].includes(k)&&v)SharedLinks.check(v);
  }
+ if(kind==='dmSend'||kind==='dmReport')return Messages.submitMessage(formEl,f).catch(err=>toast(err instanceof SharedLinks.LinkError?err.message:'Unable to send this message.'));
  if(kind==='feedback')return sendFeedback(f.body,formEl);
  if(kind==='changeText')return modifyText(target,f);
  if(kind==='market')return Marketplace.submit(formEl,f);
@@ -961,6 +1260,7 @@ document.addEventListener('input',e=>{
   const n=splitWords(el.value).length;$('#word-meter').textContent=n+' / 100 words';
   el.setCustomValidity(n>100?'Keep feedback within 100 words.':'');
  }
+ if(el.id==='dm-query')return Messages.filter(el.value);
  if(el.id==='cmd')$('#suggestions').innerHTML=suggestions(el.value);
  if(current==='marketplace')Marketplace.draft(el);
  if(el.dataset.search){ui[el.dataset.search]=el.value;$('#results').innerHTML=({peerQuery:peerResults,noteQuery:noteResults,itemQuery:itemResults,marketQuery:Marketplace.results})[el.dataset.search]()}
@@ -988,6 +1288,9 @@ document.addEventListener('error',e=>{
  if(el.closest('.preview')){el.closest('.preview').hidden=true;toast('Unable to preview this image. Check the link.')}
 },true);
 document.addEventListener('keydown',e=>{
+ if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&e.target?.form?.id==='dm-form'&&e.target.name==='body'&&matchMedia('(pointer:fine)').matches){
+  e.preventDefault();e.target.form.requestSubmit();return;
+ }
  if($('#shell')?.hidden)return;
  if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){
  if(Studio.active()||$('#crop')?.open){e.preventDefault();return}

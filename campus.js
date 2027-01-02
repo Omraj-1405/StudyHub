@@ -142,6 +142,8 @@ const Campus=(()=>{
  }
  function friendButton(id,compact){
   if(mine(id))return '';
+  if(Messages.ownBlock(id))return btn('dm','unblock:'+id,'Unblock','secondary');
+  if(Messages.blocked(id))return tag('Unavailable','slate');
   const f=relationship(id);
   if(isFriend(id))return button('remove:'+id,icon('check',15)+(compact?'Friends':'Remove Friend'),'friend added','Remove Friend');
   if(!f)return button('request:'+id,icon('plus',15)+'Add Friend','friend','Add Friend');

@@ -136,6 +136,76 @@ service cloud.firestore {
     match /{parent=**}/wall/{postId} {
       allow read: if owner();
     }
+    // The inbox streams only routing and receipt fields. Message bodies are fetched by ID.
+    function blockDoc(a,b) { return /databases/$(database)/documents/chatBlocks/$(a + '~' + b); }
+    function reachable(a,b) { return !exists(blockDoc(a,b)) && !exists(blockDoc(b,a)); }
+    function friendsNow(a,b) {
+      return a != b && reachable(a,b) && (accepted(a,b) || accepted(b,a));
+    }
+    function party(d) { return d.from == uid() || d.to == uid(); }
+    function sameMessage(d,other) {
+      return d.from == other.from && d.to == other.to && d.createdAt == other.createdAt;
+    }
+    function bodyPath(k) { return /databases/$(database)/documents/directMessages/$(k); }
+    function indexPath(k) { return /databases/$(database)/documents/directIndex/$(k); }
+    function canSend(d) {
+      return member() && d.from == uid() && d.to.matches('^[a-zA-Z0-9_-]{1,150}$')
+        && d.createdAt == request.time && friendsNow(d.from,d.to) && exists(info(d.to));
+    }
+    match /directIndex/{key} {
+      allow read: if member() && party(resource.data);
+      allow create: if canSend(request.resource.data)
+        && request.resource.data.keys().hasOnly(['from','to','createdAt','readAt'])
+        && request.resource.data.readAt == null
+        && sameMessage(request.resource.data,getAfter(bodyPath(key)).data);
+      allow update: if member() && own(resource.data.to) && resource.data.readAt == null
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['readAt'])
+        && request.resource.data.readAt == request.time
+        && resource.data.createdAt > request.time - duration.value(24,'h')
+        && friendsNow(resource.data.from,uid());
+      allow delete: if member() && own(resource.data.from) && !existsAfter(bodyPath(key));
+    }
+    match /directMessages/{key} {
+      function validPayload(d) {
+        return d.keys().hasOnly(['from','to','createdAt','body','image','audio'])
+          && text(d.body,2000) && shareable(d.body)
+          && (d.body.size() > 0 || d.image != '' || d.audio != '')
+          && (d.image == '' || (text(d.image,266687) && d.image.matches('^data:image/jpeg;base64,[a-zA-Z0-9+/]+=*$')))
+          && (d.audio == '' || (text(d.audio,600000)
+            && d.audio.matches('^data:audio/(webm|ogg|mp4|mpeg|wav|aac)(;codecs=[A-Za-z0-9., _-]+)?;base64,[A-Za-z0-9+/]+=*$')));
+      }
+      allow get: if member() && party(resource.data)
+        && resource.data.createdAt > request.time - duration.value(24,'h')
+        && friendsNow(resource.data.from,resource.data.to);
+      allow create: if canSend(request.resource.data) && validPayload(request.resource.data)
+        && sameMessage(request.resource.data,getAfter(indexPath(key)).data);
+      allow delete: if member() && own(resource.data.from) && !existsAfter(indexPath(key));
+    }
+    match /dmPresence/{id} {
+      allow get: if member() && (own(id) || friendsNow(id,uid()));
+      allow create, update: if member() && own(id) && request.resource.data.keys().hasOnly(['at'])
+        && request.resource.data.at == request.time;
+      allow delete: if member() && own(id);
+    }
+    match /chatBlocks/{key} {
+      allow read: if member() && party(resource.data);
+      allow create: if member() && request.resource.data.from == uid()
+        && request.resource.data.to != uid() && exists(info(request.resource.data.to))
+        && key == uid() + '~' + request.resource.data.to
+        && request.resource.data.keys().hasOnly(['from','to','createdAt'])
+        && request.resource.data.createdAt == request.time;
+      allow delete: if member() && own(resource.data.from);
+    }
+    match /chatReports/{key} {
+      function reportValid(d) {
+        return d.keys().hasOnly(['from','to','reason','createdAt']) && d.from == uid() && d.to != uid()
+          && key == uid() + '~' + d.to && exists(info(d.to)) && d.createdAt == request.time
+          && d.reason in ['Spam','Harassment','Scam','Inappropriate content','Other'];
+      }
+      allow create: if member() && reportValid(request.resource.data);
+      allow update: if member() && own(resource.data.from) && resource.data.to == request.resource.data.to && reportValid(request.resource.data);
+      allow read, delete: if owner();
+    }
     match /friendships/{key} {
       function involved() { return resource.data.from == uid() || resource.data.to == uid(); }
       allow read: if member() && involved();
@@ -143,9 +213,10 @@ service cloud.firestore {
         && request.resource.data.from == uid() && request.resource.data.to != uid()
         && request.resource.data.status == 'pending'
         && key == uid() + '~' + request.resource.data.to
+        && reachable(uid(),request.resource.data.to)
         && exists(info(request.resource.data.to)) && !exists(pair(request.resource.data.to,uid()));
       allow update: if member() && resource.data.to == uid() && resource.data.status == 'pending'
-        && request.resource.data.status == 'accepted'
+        && reachable(resource.data.from,uid()) && request.resource.data.status == 'accepted'
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status']);
       allow delete: if member() && involved();
     }
@@ -253,9 +324,10 @@ service cloud.firestore {
     }
     match /reminderDevices/{device} {
       function enrollment(d) {
-        return d.keys().hasOnly(['uid','token','semester','updatedAt']) && d.uid == uid()
+        return d.keys().hasOnly(['uid','token','semester','updatedAt','messages']) && d.uid == uid()
           && device == uid() + '~' + device.split('~')[1]
-          && d.semester is int && d.semester >= 1 && d.semester <= 8
+          && d.get('messages',false) is bool && d.semester is int && d.semester >= 0 && d.semester <= 8
+          && (d.semester > 0 || d.get('messages',false))
           && text(d.token,4096) && d.token.size() > 20 && d.updatedAt == request.time;
       }
       allow create: if member() && enrollment(request.resource.data);
@@ -417,7 +489,7 @@ service cloud.firestore {
           && d.itemId.matches('^[a-zA-Z0-9_-]{1,150}$') && chatId == d.itemId + '~' + d.buyerUid
           && d.sellerUid != d.buyerUid && d.senderUid == uid() && d.createdAt == request.time
           && d.latestId.matches('^[a-zA-Z0-9_-]{1,150}$') && d.lastText == ''
-          && liveListing(d)
+          && reachable(d.buyerUid,d.sellerUid) && liveListing(d)
           && getAfter(/databases/$(database)/documents/marketplaceChats/$(chatId)/messages/$(d.latestId)).data.createdAt == request.time;
       }
       allow read, delete: if member() && participant(resource.data);
@@ -451,7 +523,7 @@ service cloud.firestore {
           && d.itemId.matches('^[a-zA-Z0-9_-]{1,150}$') && chatId == d.itemId + '~' + d.buyerUid
           && d.sellerUid != d.buyerUid && d.senderUid == uid() && d.createdAt == request.time
           && d.latestId.matches('^[a-zA-Z0-9_-]{1,150}$') && d.lastText == ''
-          && liveListing(d)
+          && reachable(d.buyerUid,d.sellerUid) && liveListing(d)
           && getAfter(/databases/$(database)/documents/rideChats/$(chatId)/messages/$(d.latestId)).data.createdAt == request.time;
       }
       allow read, delete: if member() && participant(resource.data);

@@ -7,7 +7,7 @@ const services = {
  codechef:['CodeChef','https://www.codechef.com/']
 };
 const pages = {
- dashboard:'Dashboard',feed:'Campus Feed',friends:'Friends & Directory',discuss:'Discussions',
+ dashboard:'Dashboard',feed:'Campus Feed',friends:'Friends & Directory',messages:'Messages',discuss:'Discussions',
  vault:'Notes & PYQs Vault',labs:'Lab Submissions & Viva Flashcards',calendar:'Study Calendar',
  grades:'CGPA & 75% Attendance Calculator',lost:'Lost & Found',marketplace:'Marketplace (Buy & Sell)',rides:'Gate & Ride Share',mess:'Annapurna Mess Menu & Live Poll',
  profile:'Profile & Socials (Student ID Card)'

@@ -121,7 +121,7 @@ const Marketplace=(()=>{
  function chatState(){
   const s=state(),chat=s.chats.find(c=>c.key===ui.marketThread),item=s.listing;
   const [key,buyer]=ui.marketThread.split('~');
-  const ready=!s.problem&&!s.pending&&!s.checking&&item?.key===key&&item.status==='Available'&&(!chat||chat.sellerUid===item.sellerUid)&&
+  const ready=!Messages.blocked(mine(buyer)?item?.sellerUid:buyer)&&!s.problem&&!s.pending&&!s.checking&&item?.key===key&&item.status==='Available'&&(!chat||chat.sellerUid===item.sellerUid)&&
     ((mine(buyer)&&!mine(item.sellerUid))||(chat&&mine(item.sellerUid)&&buyer===chat.buyerUid));
   return {s,ready,item,chat,buyer};
  }
@@ -129,6 +129,7 @@ const Marketplace=(()=>{
   const {s,item,chat,ready}=chatState();
   if(s.problem)return retry();
   if(s.pending||s.checking)return '<small>Checking availability…</small>';
+  if(item&&Messages.blocked(mine(item.sellerUid)?chat?.buyerUid:item.sellerUid))return '<small>Messaging is unavailable for this account.</small>';
   if(!ready)return `<h3>${esc(chat?.title||'Listing unavailable')}</h3><small>This listing is no longer active. Messages are read-only.</small>`;
   const peer=name(chat?other(chat):item.sellerUid);
   const call=!mine(item.sellerUid)&&/^[6-9]\d{9}$/.test(item.phone)?`<a class="secondary" href="tel:+91${item.phone}">${icon('phone',17)}Call +91 ${item.phone}</a>`:'';
