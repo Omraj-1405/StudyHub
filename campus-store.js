@@ -74,6 +74,28 @@ const CampusStore=(()=>{
   });
  }
  const wall=(id,key)=>doc('users/'+id+'/wall/'+key);
+ // Reserve a normalized handle in the same transaction that changes the directory.
+ // Firestore retries concurrent claims. Rules require the matching owner on both sides.
+ async function updateIdentity(u){
+  const id=u.id,scope=active,ref=doc('users/'+id);
+  if(scope?.id!==id)throw Error('Account changed.');
+  const value=JSON.stringify({...json(CampusData.profile(u)),photo:''});
+  if(value.length>240000)throw Error('Profile too large.');
+  await F.runTransaction(db,async tx=>{
+   const prior=(await tx.get(ref)).data();
+   if(!prior||active!==scope)throw Error('Account changed.');
+   const old=prior.username||'',next=u.username||'';
+   if(next!==old&&next){
+    const claim=doc('usernames/'+next);
+    const entry=await tx.get(claim);
+    if(entry.exists()&&entry.data().uid!==id)throw Object.assign(Error('Username taken.'),{code:'handle-taken'});
+    if(!entry.exists())tx.set(claim,{uid:id});
+   }
+   if(old&&old!==next)tx.delete(doc('usernames/'+old));
+   tx.set(wall(id,'about'),{value});
+   tx.update(ref,{name:u.name,username:next,avatarDataUrl:u.photo||''});
+  });
+ }
  function writeRecord(batch,id,kind,key,value){
   if(kind==='profile'){
    const u=json(value);
@@ -130,6 +152,7 @@ const CampusStore=(()=>{
   MarketDB.attach(F,db,w);
   const id=w.user.uid;
   const state=active={id,users:new Map(),walls:new Map(),stops:new Map(),records:[],friends:[],requests:[],ready:new Set(),data:{}};
+  state.activity=ActivityStore.attach(F,db,state,()=>active===state);
   state.timeline=TimelineStore.attach(F,db,state,()=>active===state,rebuild);
   const values=docs=>docs.filter(d=>/^[\w~-]{1,325}$/.test(d.id)).map(d=>({...d.data(),key:d.id}));
   function subscribe(source,key,fn){
@@ -157,7 +180,7 @@ const CampusStore=(()=>{
     const detail=locked?null:state.walls.get(uid);
     const profile={...json(detail?.about),name:u.name,photo:locked?'':u.avatarDataUrl};
     if(detail?.count!=null)profile.friendCount=detail.count;
-    community[uid]={profile:JSON.stringify(profile),posts:Object.create(null),isCreator:u.isCreator===true,isPrivate:u.isPrivate===true,locked};
+    community[uid]={profile:JSON.stringify(profile),username:u.username||'',posts:Object.create(null),isCreator:u.isCreator===true,isPrivate:u.isPrivate===true,locked};
    }
    for(const [uid,stop] of state.stops)if(!allowed.has(uid)){
     stop();state.stops.delete(uid);state.walls.delete(uid);
@@ -214,7 +237,7 @@ const CampusStore=(()=>{
   both('rideRequests','host','student','requests');
   for(const name of collections)subscribe(col(name),name,items=>state.data[name]=items);
  }
- async function save(id,patch,privateWrite){
+ async function save(id,patch,privateWrite,prior={}){
   if(active?.id!==id)throw Error('Account changed.');
   const own={},batch=F.writeBatch(db),changes=[],target=active;
   let dirty=false;
@@ -222,11 +245,16 @@ const CampusStore=(()=>{
    const [group,owner,kind,key]=path.split('/');
    if(owner!==id)throw Error('Account changed.');
    if(group==='private')own[path]=value;
-   else{writeRecord(batch,id,kind,key,value);changes.push({kind,id:key,value});dirty=true}
+   else{
+    writeRecord(batch,id,kind,key,value);
+    target.activity.index(batch,kind,key,value,prior[path]);
+    changes.push({kind,id:key,value});dirty=true;
+   }
   }
   if(dirty){
    await batch.commit();
    target.timeline.written(changes);
+   if(active===target)Activity.invalidate(changes);
   }
   if(Object.keys(own).length)await privateWrite(own);
  }
@@ -298,6 +326,7 @@ const CampusStore=(()=>{
   if(!info)throw Error('Missing phone record.');
   await MarketDB.erase(F,db,id);
   await TimelineStore.erase(F,db,id);
+  await ActivityStore.erase(F,db,id);
   const refs=await Promise.all([all('users/'+id+'/wall'),...['campus uid','friendships from','friendships to','rides host','rideRequests host','rideRequests student'].map(s=>{
    const [name,field]=s.split(' ');return all(by(name,field,id));
   })]);
@@ -312,8 +341,10 @@ const CampusStore=(()=>{
    const b=F.writeBatch(db);records.slice(i,i+100).forEach(r=>b.delete(r.ref));await b.commit();
   }
   const b=F.writeBatch(db);
+  const username=(await get('users/'+id))?.username;
+  if(username)b.delete(doc('usernames/'+username));
   b.delete(doc('phoneIndex/'+info.phone));b.delete(doc('accountDetails/'+id));b.delete(doc('users/'+id));
   await b.commit();
  }
- return {init,checkNumber,phoneField,enrol,prepare,listen,save,act,erase,publishAttachment,readAttachment,removeNote,state:()=>active,duplicate,number};
+ return {init,updateIdentity,checkNumber,phoneField,enrol,prepare,listen,save,act,erase,publishAttachment,readAttachment,removeNote,state:()=>active,duplicate,number};
 })();

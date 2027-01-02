@@ -104,6 +104,22 @@ function client(uid,verified=true,local=new Map(),offline=false){
  };
  const authSDK={
   browserLocalPersistence:'LOCAL',indexedDBLocalPersistence:'INDEXED_DB',
+  tests:[],EmailAuthProvider:{credential:(email,pass)=>({email,pass})},
+  updateProfile:async(u,patch)=>{assert.equal(u,user);Object.assign(u,patch);authSDK.tests.push('profile')},
+  async reauthenticateWithCredential(u,c){
+   assert.equal(u,user);assert.equal(u.email,c.email);
+   authSDK.tests.push('reauth');
+   if(c.pass!=='previous-demo')throw {code:'auth/invalid-credential'};
+  },
+  async updatePassword(u,p){
+   assert.equal(u,user);assert.equal(authSDK.tests.at(-1),'reauth');
+   assert.equal(p,'abcdefg');authSDK.tests.push('change');
+  },
+  async sendPasswordResetEmail(_,email){
+   authSDK.tests.push('reset');
+   if(email.startsWith('absent'))throw {code:'auth/user-not-found'};
+   if(email.startsWith('delay'))throw {code:'auth/too-many-requests'};
+  },
   initializeAuth:(_,opts)=>{
    const durable=opts.persistence[0]==='LOCAL';
    check(durable,'Primary sign-in store must survive the tab closing');
@@ -125,7 +141,7 @@ function client(uid,verified=true,local=new Map(),offline=false){
   FormData:class extends Map{constructor(el){super(Object.entries(el.fields))}}
  });
  const run=s=>vm.runInContext(s,ctx);
- for(const name of ['data.js','icons.js','compat.js','media.js','curriculum.js','campus-data.js','timeline-store.js','smart-feed.js','campus-store.js','campus.js','academics.js','photo.js','cloud.js','marketplace-store.js','marketplace.js','links.js','vault-files.js','vault.js','app.js']){
+ for(const name of ['data.js','icons.js','compat.js','media.js','curriculum.js','campus-data.js','timeline-store.js','smart-feed.js','activity-store.js','activity.js','campus-store.js','campus.js','academics.js','photo.js','cloud.js','marketplace-store.js','marketplace.js','links.js','vault-files.js','vault.js','app.js']){
   const src=read(name).replace(/import\('https:[^']+firebase-firestore.js'\)/,'Promise.resolve(fireSDK)').replace("import(root+'firebase-'+k+'.js')","({app:appSDK,auth:authSDK,database:dbSDK})[k]");
   vm.runInContext(src,ctx,{filename:name});
  }
@@ -194,6 +210,61 @@ const flush=()=>new Promise(resolve=>setImmediate(resolve));
  delete documents.get('accountDetails/bob').email;
  await b.run(`CampusStore.prepare(${JSON.stringify({uid:'bob',email:b.user.email,emailVerified:true})},async()=>null)`);
  check(documents.get('accountDetails/bob').email===b.user.email&&documents.get('accountDetails/bob').phone===numberFor('bob'),'Older account fills the verified email without changing the phone');
+ // Exercise the real profile submit handler against simulated Auth and Firestore.
+ const profileEdit=async(c,name,username,bio='Study partner')=>{
+  c.run("openModal('edit')");
+  c.submit('edit',{name,username,bio,roll:'',skills:'DSA,Java'});
+  await flush();
+ };
+ await profileEdit(b,'Student B','@Bob_CSE');
+ check(b.user.displayName==='Student B'&&documents.get('users/bob').name==='Student B'&&a.run("who('bob').name==='Student B'"),'Display name sync to Auth and directory');
+ check(documents.get('usernames/bob_cse').uid==='bob'&&a.run("who('bob').username==='bob_cse'&&who('bob').bio==='Study partner'"),'Normalized handle reservation and bio');
+ check(!JSON.parse(documents.get('users/bob/wall/about').value).username,'Directory is authoritative for handles');
+ await profileEdit(a,'Taken','@BOB_CSE');
+ check(a.run("me().name==='alice'&&$('#toast').textContent.includes('already taken')"),'Case-insensitive username collision');
+ a.run('closeAll()');
+ await assert.rejects(a.run(`CampusStore.updateIdentity({...me(),username:'bob_cse'})`),e=>e.code==='handle-taken');
+ await profileEdit(b,'bob','@campus_b');
+ check(!documents.has('usernames/bob_cse')&&documents.get('usernames/campus_b').uid==='bob','Atomic rename and release');
+ check(b.run("me().name==='bob'&&me().username==='campus_b'&&!overlay"),'Profile immediate repaint');
+ await profileEdit(a,'INVALID','@5 not valid');
+ check(a.run("me().name==='alice'&&$('#toast').textContent.includes('3–24')"),'Invalid handles rejected');
+ a.run("closeAll();Cloud.action('security')");
+ check(a.run("modal.innerHTML.includes('Current Password')&&modal.innerHTML.includes('Confirm New Password')"),'Password form available inside security');
+ const change=async(currentPassword,newPassword,confirmation)=>{
+  await a.run(`Cloud.submitForm({dataset:{id:'security'},fields:${JSON.stringify({currentPassword,newPassword,confirmation})}})`);
+  await flush();
+ };
+ await change('previous-demo','abc','abc');
+ check(a.run("$('#toast').textContent.includes('6 characters')"),'Minimum password length');
+ await change('previous-demo','abcdefg','abcdefh');
+ check(a.run("$('#toast').textContent.includes('not match')&&!authSDK.tests.includes('reauth')"),'Mismatch checked before sending');
+ await change('wrong','abcdefg','abcdefg');
+ check(a.run("$('#toast').textContent.includes('incorrect')&&!authSDK.tests.includes('change')"),'Wrong password blocks change');
+ await change('previous-demo','abcdefg','abcdefg');
+ check(a.run("authSDK.tests.slice(-2).join()==='reauth,change'&&live()&&!overlay"),'Reauthenticate immediately before changing password');
+ check(!JSON.stringify([...a.local.values()]).includes('previous-demo')&&!JSON.stringify(store).includes('abcdefg'),'Passwords do not enter persistence');
+ a.user.providerData=[{providerId:'google.com'}];
+ check(a.run("Cloud.dialog('security')[1].includes('Google Sign-In')&&!Cloud.dialog('security')[1].includes('currentPassword')"),'Google-managed account does not get a password form');
+ await change('previous-demo','abcdefg','abcdefg');
+ check(a.run("authSDK.tests.filter(x=>x==='change').length===1"),'Google-managed change blocked in submit handler');
+ a.user.providerData=[{providerId:'password'}];
+ const recovery=client('recovery');
+ const resetMail=async email=>{
+  recovery.run("Cloud.action('reset')");
+  await recovery.run(`Cloud.submitForm({dataset:{id:'reset'},fields:{email:'${email}'}})`);
+  await flush();
+ };
+ check(recovery.run("Cloud.dialog('login')[1].includes('Forgot Password?')"),'Forgot password action on login');
+ await resetMail('invalid');
+ check(recovery.run("$('#toast').textContent.includes('valid email')&&!authSDK.tests.length"),'Malformed recovery email');
+ await resetMail('delay@example.invalid');
+ check(recovery.run("$('#toast').textContent.includes('Too many attempts')"),'Throttled recovery');
+ await resetMail('absent@example.invalid');
+ const privacyNotice=recovery.run('modal.innerHTML');
+ await resetMail('member@example.invalid');
+ check(privacyNotice===recovery.run('modal.innerHTML')&&privacyNotice.includes('Inbox and Spam'),'Same non-disclosing confirmation for absent and registered accounts');
+ recovery.close();
  // Two separate clients exercise the real app's listeners and UI against the test store.
  const subCount=fireWatch.size;
  for(const c of [a,b])c.run("current='marketplace';draw()");
@@ -329,8 +400,61 @@ const flush=()=>new Promise(resolve=>setImmediate(resolve));
  await refresh(b,'discuss');
  check(b.run(`thread('${t}').comments[1].parent==='${id}'&&score(thread('${t}').comments[0])===1`),'Nested replies and scores');
  a.run('closeAll()');b.run('closeAll()');
+ // Activity reads are scoped to each user. Check linked documents and removals on both clients.
+ const goActivity=async c=>{c.run("location.hash='#profile/activity';route()");await flush()};
+ const activity=async(c,op)=>{await c.run(`Activity.action('${op}')`);await flush()};
+ const html=c=>c.run('main.innerHTML');
+ const pathFor=(uid,key)=>'users/'+uid+'/activity/'+key;
+ await goActivity(b);
+ const feedLike=pathFor('bob','like_'+post.id),feedComment=b.state().posts[0].replies[0];
+ check(documents.get(feedLike)?.likesAt>0&&documents.get(feedLike).snippet===''&&html(b).includes('Unlike'),'Private like and actual interaction time');
+ check(!documents.has(pathFor('alice','like_'+post.id))&&!JSON.stringify(documents.get(feedLike)).includes('Let’s study'),'Do not duplicate private post content');
+ await activity(b,'view:feed~'+post.id);
+ check(b.run("overlay.kind==='post'"),'Like opens the original post');
+ b.run('closeModal()');
+ await activity(b,'remove:feed~'+post.id);
+ check(!documents.has(feedLike)&&b.run(`!post('${post.id}').hearts.includes('bob')&&post('${post.id}').shares.includes('bob')`),'Unlike keeps independent repost');
+ await activity(b,'tab:1');
+ check(html(b).includes('Joining')&&html(b).includes('Joins')&&html(b).includes('Revision'),'Comments and references across channels');
+ await activity(b,'confirm:feed~'+feedComment.id);
+ check(b.run("overlay.kind==='activityDelete'&&modal.innerHTML.includes('Delete this comment?')"),'Confirmation precedes deleting a reply');
+ await activity(b,'remove:feed~'+feedComment.id);
+ check(!documents.has('campus/bob~replies~'+feedComment.id)&&!documents.has(pathFor('bob','comment_'+feedComment.id))&&!html(b).includes('Joining'),'Remove feed reply at source and in Activity');
+ await activity(b,'confirm:discuss~'+id);
+ await activity(b,'remove:discuss~'+id);
+ check(b.run(`thread('${t}').comments.length===1&&thread('${t}').comments[0].author==='alice'&&!thread('${t}').comments[0].parent`),'Nested replies by another student survive deletion');
+ await activity(b,'tab:2');
+ check(html(b).includes('Unsave')&&b.run(`me().savedInfo['${post.id}'].time>0`),'Bookmark timestamp in private workspace');
+ await activity(b,'remove:feed~'+post.id);
+ check(!b.run(`me().saved.includes('${post.id}')`)&&documents.get('saveCounts/'+post.id).count===0,'Unsave also removes aggregate signal');
+ b.run(`handle('saveThread','${t}');handle('upvote','${t}:${t}')`);await flush();
+ check(html(b).includes('Revision')&&documents.has(pathFor('bob','like_'+t)),'Saved threads and thread likes');
+ await activity(b,'tab:0');
+ check(html(b).includes('Remove vote'),'Discussion vote available in Likes');
+ await activity(b,'remove:discuss~'+t);
+ check(!documents.has(pathFor('bob','like_'+t))&&!b.run(`thread('${t}').votes.bob`),'Remove thread like');
+ await activity(b,'tab:3');
+ check(html(b).includes('Buy &amp; Sell')&&html(b).includes('Ride request')&&html(b).includes('Books')&&!html(b).includes('<img onerror='),'Own listings and ride requests with escaped text');
+ await goActivity(a);await activity(a,'tab:3');
+ check(html(a).includes('Your ride')&&html(a).includes('Revision')&&html(a).includes('Let’s study')&&!html(a).includes('listingOne'),'My posts, discussion and hosted ride remain account scoped');
+ for(const c of [a,b])c.run("location.hash='#dashboard';route()");
+ for(let n=0;n<24;n++)documents.set(pathFor('bob','like_alice_page'+n),{source:'feed',item:'alice_page'+n,root:'alice_page'+n,likesAt:100+n,snippet:''});
+ await goActivity(b);
+ check((html(b).match(/class="activity-row"/g)||[]).length===20&&html(b).includes('Load more'),'First activity page capped at 20');
+ await activity(b,'more');
+ check((html(b).match(/class="activity-row"/g)||[]).length===24&&!html(b).includes('Load more'),'Cursor reads exactly the next page');
+ await activity(b,'earlier');
+ check(pages.filter(p=>p.path.endsWith('/activity')).every(p=>p.cap===20)&&!streams.some(x=>x.path?.endsWith('/activity')),'No activity subscription and bounded pagination');
+ b.run("location.hash='#dashboard';route()");
  a.submit('newNote',{title:'Study guide',subject:'DSA',type:'Notes',text:'n'.repeat(55000),url:'github.com'});await flush();
  check(b.state().notes[0].text.length===55000,'Long note sync');
+ const materialID=b.state().notes[0].id;
+ b.run(`handle('saveNote','${materialID}')`);await flush();
+ await goActivity(b);await activity(b,'tab:2');
+ check(html(b).includes('Study guide')&&html(b).includes('Revision'),'Saved materials and threads');
+ await activity(b,'view:vault~'+materialID);
+ check(b.run("overlay.kind==='resource'"),'Open a saved note directly');
+ b.run("closeModal();location.hash='#dashboard';route()");
  check(b.run("!Academics.noteList().length")&&a.run("Academics.noteList().length===1"),'Notes scoped by term');
  check(b.run("ui.noteScope='All semesters';Academics.noteList().length===1"),'Other semesters remain accessible');
  b.run(`handle('noteUp',data.notes[0].id);handle('poll','1')`);await flush();
@@ -373,6 +497,8 @@ const flush=()=>new Promise(resolve=>setImmediate(resolve));
  await refresh(b);
  check(b.state().posts.length===25&&b.state().posts[0].id===target,'Newest 25 only on first page');
  check(b.state().posts[0].replies.length===25&&b.run("CampusStore.state().timeline.hasActivity('feed')"),'Activity overflow is opt-in');
+ await b.run(`CampusStore.state().timeline.focus('feed','${target}','bob_reply28')`);await flush();
+ check(b.state().posts[0].replies.some(r=>r.id==='bob_reply28'),'Jump to an older activity reply before loading the rest');
  await b.run("SmartFeed.action('activity:feed:')");await flush();
  check(b.state().posts[0].replies.length===29&&!b.run("CampusStore.state().timeline.hasActivity('feed')"),'Load remaining activity without duplication');
  b.run("me().saved.push('alice_load0');ui.feed='Bookmarks';save()");await flush();
@@ -445,6 +571,7 @@ const flush=()=>new Promise(resolve=>setImmediate(resolve));
  await deleted.run("CampusStore.erase('bob')");await flush();
  check(![...documents.keys()].some(k=>k.startsWith('campus/bob~notes~')),'Account removal also clears binary documents');
  check(![...documents.keys()].some(k=>k.startsWith('marketplace')),'Account cleanup removes marketplace listings, conversations and messages');
+ check(!documents.has('usernames/campus_b')&&![...documents.keys()].some(k=>k.startsWith('users/bob/activity/')),'Account removal releases username and activity');
  check(!documents.has('users/bob')&&!documents.has('accountDetails/bob')&&!documents.has('phoneIndex/'+numberFor('bob')),'Explicit deletion clears the profile and lock');
  check(documents.has('phoneIndex/'+numberFor('alice')),'Deleting one account leaves other locks intact');
  deleted.close();

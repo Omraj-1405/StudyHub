@@ -75,6 +75,7 @@ const Cloud=(()=>{
   return ({
    'auth/invalid-credential':'Check your email and password or request a reset.',
    'auth/invalid-email':'Enter a valid email address.',
+   'auth/requires-recent-login':'Please sign in again before changing your password.',
    'auth/email-already-in-use':'This email already has an account. Try signing in.',
    'auth/weak-password':'Use a stronger password with at least 8 characters.',
    'auth/too-many-requests':'Too many attempts. Wait a few minutes before trying again.',
@@ -105,12 +106,100 @@ const Cloud=(()=>{
  function panel(){
   return live()?`${heading('Campus account',tag('Verified','green'))}<div>${esc(auth.currentUser.email)}</div>
    ${note('Your roll number, academic records, calendar, saved items and friends list are private to you. '+disclosure)}
-   ${button('home','Account & sync')}`:
+   ${button('home','Account &amp; sync')}`:
    `${heading('Campus account')}${note('This demo stays on your device. Sign in to join the directory, share posts and sync your study tools.')}
    ${button('home',auth?.currentUser?.emailVerified?'Complete your profile':'Sign in or create account','primary')}`;
  }
+ // Profile writes and account credentials share the current SDK user. Never persist passwords.
+ const google=user=>user?.providerData?.some(p=>p.providerId==='google.com')===true;
+ const googleNote='Your account uses Google Sign-In. Manage your password in your Google account settings.';
+ function security(statusBox){
+  if(!live())return ['Security &amp; Password',`<div class="stack">
+   <p>Local demo accounts have no password. Sign in to your campus account to manage security.</p>
+   ${button('login','Sign in','primary')}${button('reset','Forgot Password?','text-btn')}</div>`];
+  const user=auth.currentUser;
+  if(google(user))return ['Security &amp; Password',`<div class="stack"><p>${googleNote}</p>
+   ${external('https://myaccount.google.com/security','Google Account settings '+icon('external',15),'Google Account settings','primary')}</div>`];
+  const password=(label,name,current=false)=>field(label,name,'','type="password" required maxlength="4096" autocomplete="'+(current?'current-password':'new-password')+'"');
+  return ['Security &amp; Password',`<div class="stack">
+   <div class="account-summary">${icon('shield',21)}<div><strong>Change Password</strong><small>${esc(user.email)}</small></div></div>
+   ${form('cloud',`<input type="email" name="account" autocomplete="username" value="${esc(user.email)}" hidden>
+    ${password('Current Password','currentPassword',true)}${password('New Password','newPassword')}
+    <small>Use at least 6 characters. A longer, unique password is safer.</small>
+    ${password('Confirm New Password','confirmation')}${statusBox}`,'Change Password','security')}
+   <div class="between wrap recovery-row"><div><h3>Account recovery</h3><small>Receive a reset link at your sign-in email.</small></div>
+    ${button('reset','Forgot Password?','text-btn')}</div></div>`];
+ }
+ async function changePassword(values){
+  const user=auth?.currentUser,w=session;
+  if(!live()||user?.uid!==w.user.uid)return notice('Please sign in again.');
+  if(google(user))return notice(googleNote);
+  const current=values.get('currentPassword'),next=values.get('newPassword');
+  if(!current)return notice('Enter your current password.');
+  if(!next||next.length<6)return notice('The new password needs at least 6 characters.');
+  if(next!==values.get('confirmation'))return notice('New passwords do not match. Check the confirmation.');
+  if(next===current)return notice('Choose a password different from the current one.');
+  return task(async()=>{
+   try{
+    const credential=A.EmailAuthProvider.credential(user.email,current);
+    await A.reauthenticateWithCredential(user,credential);
+    if(auth.currentUser!==user||session!==w)return notice('Your account changed. Please reopen Security.');
+    await A.updatePassword(user,next);
+    if(session===w){
+     if(overlay?.kind==='cloud'&&overlay.id==='security')closeModal();
+     toast('Password changed. Use the new password next time you sign in.');
+    }
+   }catch(error){
+    if(['auth/wrong-password','auth/invalid-credential','auth/invalid-login-credentials'].includes(error?.code))return notice('The current password is incorrect. Try again or request a reset link.');
+    if(['auth/weak-password','auth/password-does-not-meet-requirements'].includes(error?.code))return notice('Choose a stronger password with at least 6 characters.');
+    throw error;
+   }
+  });
+ }
+ async function editProfile(u,formEl){
+  const user=auth?.currentUser,w=session;
+  if(!live()||u.id!==user?.uid||w.user.uid!==u.id)return toast('Please sign in again.');
+  if(w.pending||busy)return toast('Let your current changes finish saving, then try again.');
+  if(!w.connected)return toast('Reconnect before updating your profile.');
+  const original=me(),button=$('button[type="submit"]',formEl);
+  if(button)button.disabled=true;
+  const editing=overlay;
+  let publicSaved=false,partial='';
+  w.pending++;status();
+  try{
+   await CampusStore.updateIdentity(u);
+   if(session!==w||user!==auth.currentUser)return;
+   publicSaved=true;
+   // Firestore is canonical. A secondary failure can be retried without losing the edit.
+   if(user.displayName!==u.name){
+    try{await A.updateProfile(user,{displayName:u.name})}
+    catch{partial='Firebase sign-in name'}
+   }
+   if(session!==w||user!==auth.currentUser)return;
+   if(original.roll!==u.roll){
+    const own='private/'+u.id;
+    try{
+     const value=JSON.stringify({...JSON.parse(w.before[own]||'{}'),roll:u.roll});
+     await D.update(D.ref(db),{[own]:value});
+    }catch{partial=partial?partial+' and roll number':'roll number'}
+   }
+   if(session!==w)return;
+   if(overlay===editing&&!partial)closeAll();
+   toast(partial?'Profile updated. Save again to sync your '+partial+'.':'Profile updated');
+  }catch(err){
+   if(session===w)toast(err.code==='handle-taken'?'That username is already taken. Try another one.':message(err));
+  }finally{
+   if(button)button.disabled=false;
+   w.pending--;
+   if(session===w){
+    status();
+    if(!w.pending&&(w.changed||publicSaved)){w.changed=false;apply(w,overlay!==editing||!editing)}
+   }
+  }
+ }
  function dialog(view){
   const statusBox=`<div role="status" id="auth-info" class="auth-info">${esc(info)}</div>`;
+  if(view==='security')return security(statusBox);
   if(view==='mobile')return ['Complete your profile',`<div class="stack">
    <p>You’re signed in. Link one mobile number to finish setting up your campus profile.</p>
    ${note('You and the campus owner can view your sign-in email and number. The number stays linked until you delete your account. No SMS is sent.')}
@@ -120,23 +209,23 @@ const Cloud=(()=>{
    <p>This removes your login, profile, posts, ride requests and private study records. It releases your mobile number. You can’t undo this.</p>
    ${form('cloud',field('Confirm your password','password','','type="password" autocomplete="current-password" required')+
    '<label class="row"><input name="confirm" type="checkbox" required> Permanently delete my account</label>'+statusBox,'Delete permanently','erase')}</div>`];
-  if(live())return ['Account & sync',`<div class="stack">${author(me())}<div>${esc(auth.currentUser.email)}</div>
+  if(live()&&!['reset','sent'].includes(view))return ['Account &amp; sync',`<div class="stack">${author(me())}<div>${esc(auth.currentUser.email)}</div>
    <div class="between"><strong>Firebase sync</strong><span data-sync>${label()}</span></div>
    ${note('Signing out returns to your local demo. Keep this tab open until your changes finish saving.')}
-   ${button('signout','Sign out')}${button('erase','Delete account','text-btn quiet')}${statusBox}</div>`];
+   ${button('security','Security &amp; Password')}${button('signout','Sign out')}${button('erase','Delete account','text-btn quiet')}${statusBox}</div>`];
   if(!hosted())return ['Join StudyHub',`<div class="stack">Live accounts need HTTPS. Your local demo stays in this browser.
    ${external(actions.url,'Open StudyHub online','Open StudyHub online','primary')}</div>`];
   if(view==='verify')return ['Verify your email',`<div class="stack"><p>Open the link sent to <b>${esc(auth?.currentUser?.email||email)}</b>, then return here. Check spam if needed.</p>
    ${statusBox}${button('check','I’ve verified my email','primary')}${button('resend','Resend verification email')}${button('signout','Use another email','text-btn')}</div>`];
-  if(view==='sent')return ['Check your email',`<div class="stack"><p>If your account exists, a password reset link is on its way.</p>${button('login','Back to sign in','primary')}</div>`];
+  if(view==='sent')return ['Check your email',`<div class="stack"><p>If an account exists for this email, a password reset link has been sent. Check your Inbox and Spam folder.</p>${live()?button('security','Back to security','primary'):button('login','Back to sign in','primary')}</div>`];
   const join=view==='join',reset=view==='reset',title=join?'Create account':reset?'Reset password':'Sign in';
-  const address=field('Email address','email',email,'type="email" autocomplete="email" maxlength="180" required autofocus');
+  const address=field('Email address','email',live()?auth.currentUser.email:email,'type="email" autocomplete="email" maxlength="180" required autofocus'+(live()?' readonly':''));
   const name=join?field('Display name','displayName','','required maxlength="50" autocomplete="name"'):'';
-  const password=reset?'':field('Password','password','',`type="password" autocomplete="${join?'new':'current'}-password" minlength="8" maxlength="256" placeholder="At least 8 characters" required`);
+  const password=reset?'':field('Password','password','',`type="password" autocomplete="${join?'new':'current'}-password" minlength="${join?8:1}" maxlength="${join?256:4096}" placeholder="${join?'At least 8 characters':'Your password'}" required`);
   return [reset?title:join?'Join StudyHub':'Sign in to StudyHub',`<div class="stack">
    ${note(join?disclosure:reset?'Enter your account email to receive a reset link.':'Connect to your campus feed and private study tools. Your demo data stays on this device.')}
    ${form('cloud',name+address+(join?CampusStore.phoneField():'')+password+statusBox,reset?'Send reset link':title,view)}
-   ${join||reset?button('login','Back to sign in','text-btn'):`<div class="between wrap">${button('join','Create account')}${button('reset','Forgot password?','text-btn')}</div>`}
+   ${join||reset?live()?button('security','Back to security','text-btn'):button('login','Back to sign in','text-btn'):`<div class="between wrap">${button('join','Create account')}${button('reset','Forgot Password?','text-btn')}</div>`}
    ${note('Firebase Authentication · Stay signed in on this device. Sign out before leaving a shared device.')}
    </div>`];
  }
@@ -211,7 +300,7 @@ const Cloud=(()=>{
   try{next=CampusData.pack(data);patch=CampusData.diff(w.before,next)}
   catch(e){data=CampusData.unpack(w.community,w.privateData,w.user);toast(e.message);return false}
   if(!Object.keys(patch).length)return true;
-  w.before=next;w.pending++;status();
+  const prior=w.before;w.before=next;w.pending++;status();
   const failed=()=>{w.invalid=true};
   const finish=()=>{
    if(session!==w||--w.pending)return;
@@ -219,7 +308,7 @@ const Cloud=(()=>{
    if(w.invalid){w.invalid=false;apply(w,true);toast('Sync failed. The last saved version has been restored.')}
    else if(w.changed){w.changed=false;apply(w)}
   };
-  try{CampusStore.save(w.user.uid,patch,privatePatch=>D.update(D.ref(db),privatePatch)).catch(failed).finally(finish)}
+  try{CampusStore.save(w.user.uid,patch,privatePatch=>D.update(D.ref(db),privatePatch),prior).catch(failed).finally(finish)}
   catch{failed();finish();return false}
   return true;
  }
@@ -288,6 +377,7 @@ const Cloud=(()=>{
   const values=new FormData(el),view=el.dataset.id;
   const name=values.get('displayName')?.trim(),password=values.get('password');
   const phone=values.get('mobile')?.trim();
+  if(view==='security')return changePassword(values);
   if(view==='join'&&!name)return notice('Choose a display name.');
   if(['mobile','join'].includes(view)&&!CampusStore.number(phone))return notice('Enter a valid 10-digit Indian mobile number.');
   if(view==='mobile')return task(async()=>{
@@ -312,9 +402,16 @@ const Cloud=(()=>{
     detach();resumeScreen('Deletion was interrupted. Retry to check your account.');throw e;
    }
   });
-  email=values.get('email').trim();
+  email=view==='reset'&&live()?auth.currentUser.email:(values.get('email')||'').trim();
+  if(view==='reset'&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))return notice('Enter a valid email address.');
   return task(async()=>{
-   if(view==='reset'){await A.sendPasswordResetEmail(auth,email,actions);show('sent');return}
+   if(view==='reset'){
+    try{await A.sendPasswordResetEmail(auth,email,actions)}
+    catch(e){if(!['auth/user-not-found','auth/user-disabled'].includes(e?.code))throw e}
+    if(overlay?.kind==='cloud'&&overlay.id==='reset')show('sent');
+    else toast('If the account exists, check your inbox and spam folder.');
+    return;
+   }
    if(view==='join'){
     await CampusStore.init(auth.app);
     const {user}=await A.createUserWithEmailAndPassword(auth,email,password);
@@ -336,7 +433,7 @@ const Cloud=(()=>{
   if(id==='demo')return demo();
   if(id==='retry')return resume();
   if(id==='home'&&auth?.currentUser?.emailVerified&&!live())return resume();
-  if(['home','join','reset','login','erase'].includes(id)){
+  if(['home','join','reset','login','erase','security'].includes(id)){
    if(overlay?.kind==='cloud')email=$('input[name=email]',modal)?.value.trim()||email;
    show(id==='home'&&auth?.currentUser&&!auth.currentUser.emailVerified?'verify':id);
    if(hosted())setup().catch(e=>notice(message(e)));
@@ -402,5 +499,5 @@ const Cloud=(()=>{
   void resume(!wait);
   return wait;
  }
- return {completing:()=>!!auth?.currentUser?.emailVerified&&!live(),live,persist,dialog,panel,syncTag,badge,action,submitForm,init};
+ return {completing:()=>!!auth?.currentUser?.emailVerified&&!live(),live,persist,editProfile,dialog,panel,syncTag,badge,action,submitForm,init};
 })();

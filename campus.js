@@ -173,7 +173,7 @@ const Campus=(()=>{
    available?button('joinRide:'+r.key,'Request to Join','primary'):'';
   return `<article class="panel block stack">
    <div class="between">${author(who(r.host),host?'Your ride':'Ride host')}${tag(status,status==='Open'?'green':'slate')}</div>
-   <h2>${esc(r.destination)}</h2><div class="row wrap">${icon('calendar',16)}${esc(rideTime(r.departure))} IST</div>
+   <h2 data-ride="${esc(r.key)}">${esc(r.destination)}</h2><div class="row wrap">${icon('calendar',16)}${esc(rideTime(r.departure))} IST</div>
    <div>${esc(r.seats)} ${r.seats===1?'companion':'companions'} needed</div>${r.note?`<p class="muted">${SharedLinks.richText(r.note,nl)}</p>`:''}${commands}</article>`;
  }
  function rides(){
@@ -298,5 +298,5 @@ const Campus=(()=>{
    toast(message);
   }catch{failure()}finally{waiting=false;if(submitter)submitter.disabled=false}
  }
- return {validKey,plan,starter,suggested,branchList:Object.keys(branches),mode,applyTheme,chooseTheme,settings,badge,locked,allowed,friendButton,lockCard,directoryMatch,menuPanel,food,catalog,catalogDefaults,change,subjectsForForm,rides,action,dialog,submit};
+ return {ridesList,joins,validKey,plan,starter,suggested,branchList:Object.keys(branches),mode,applyTheme,chooseTheme,settings,badge,locked,allowed,friendButton,lockCard,directoryMatch,menuPanel,food,catalog,catalogDefaults,change,subjectsForForm,rides,action,dialog,submit};
 })();

@@ -228,6 +228,19 @@ const TimelineStore=(()=>{
    mergePage(page,roots,batch,rev);rebuild();return true;
   }
   const direct=(page,id)=>byIds(page,[id]);
+  // Opening an activity link can target a reply outside the first 25 interactions.
+  // Pull just that one document, and only after the original post is visible.
+  async function focus(page,root,id){
+   const feed=page==='feed',uid=author(id),kind=feed?'replies':'comments',rev=serial;
+   if(!current()||!isPost(id,uid)||!valid(root)||!(feed?postMap:threads).has(root))return;
+   if(feed&&!permitted.has(author(root)))return;
+   const key=uid+'~'+kind+'~'+id;
+   if(actions.has(key))return;
+   const row=(await F.getDocFromServer(doc('campus/'+key))).data();
+   if(!fresh(id,rev)||row?.uid!==uid||row.kind!==kind||row.id!==id||parse(row.value).target!==root)return;
+   if(feed&&!permitted.has(author(root)))return;
+   actions.set(key,row);rebuild();
+  }
   const checked={feed:new Set(),discuss:new Set()};
   const missing=(page,ids)=>ids.filter(id=>valid(id)&&isPost(id,author(id))&&
    !(page==='feed'?postMap:threads).has(id)&&!checked[page].has(id)&&(page!=='feed'||permitted.has(author(id))));
@@ -282,7 +295,7 @@ const TimelineStore=(()=>{
    job.finally(()=>{if(pendingSaves.get(id)===job)pendingSaves.delete(id)});
    return job;
   }
-  return {allow,start,addTo,written,fetchPage,direct,saveSignal,bookmarks,hasActivity,loadActivity,
+  return {allow,start,addTo,written,fetchPage,direct,focus,saveSignal,bookmarks,hasActivity,loadActivity,
    moreSaved:(page,ids)=>!!missing(page,ids).length,more:page=>!!morePages[page],ready:()=>booting};
  }
  return {attach,fields,pointer,migrate,erase};

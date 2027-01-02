@@ -43,6 +43,18 @@ Use **Account & sync → Sign out** when you are done on a shared device. Other 
 
 On launch the app asks supported browsers for durable storage. Browsers may decline. Firefox users can request it from **Permissions & Privacy**. During a network outage, wait for reconnection or choose **Open local demo** without deleting the remembered account. Offline use is limited to the local workspace.
 
+## Account settings and Your Activity
+
+Open [Profile & Socials](https://omraj-1405.github.io/StudyHub/#profile) or the profile menu in the header.
+
+- **Edit Profile & Links** updates the display name, photo, bio and social links. The optional directory handle accepts 3–24 letters, digits or underscores, starting with a letter. Capitalization and an initial @ are ignored. The name also syncs to Firebase Authentication. If that update fails, save the form again.
+- **Security & Password** asks for the current password and a matching new password of at least six characters. Firebase checks the current credentials immediately before the change. Google-managed accounts link to Google Account settings. Demo accounts have no Firebase password.
+- **Forgot Password?** is available on the sign-in screen and in Security. A signed-in student receives the link at their registered address. The confirmation is the same for unknown addresses. Check the inbox and spam folder.
+- [**Your Activity**](https://omraj-1405.github.io/StudyHub/#profile/activity) includes **Likes** (hearts and discussion upvotes), **Comments**, **Saved** (including materials and PYQs) and **My Posts** (including discussions, hosted rides, ride requests and listings). Select a row to open its source. Removing a heart leaves a repost intact. Deleting a comment leaves replies by others in the discussion.
+- New actions use timestamps. Older likes and bookmarks without a known action time show **Earlier**. Use **Check earlier activity** to scan your previous records in small batches. The app checks access to private originals before opening them.
+- Publish `firestore.rules` before the app files. The `usernames/{handle}` reservation and directory handle are transactionally linked. An account can only create a reservation for itself. Changing or clearing a handle releases it. Account deletion cleans up reservations and history.
+- Each student can read only their own `users/{uid}/activity` references. Updates to likes, comments and published content include the reference in the same Firestore batch. Personal bookmarks use the existing private Realtime Database workspace. Rides and listings reuse their existing records. Each history or seller query requests at most 20 documents. Opening a specific item can require additional reads. No history listener, analytics, profile-visit log or paid storage is needed.
+
 ## Demo and local development
 
 Open `index.html` directly, or use VS Code Live Server on localhost for service workers and media permissions. Sample profiles, posts, roll numbers, meal plans and coursework illustrate the app. The default demo student is Om Singh. This project is independent of the university. Sample links and names are illustrative and do not verify an identity.
@@ -65,7 +77,7 @@ The local demo uses `studyhub.juet.v1` and `studyhub.juet.v1.views` in localStor
 | Marketplace (Buy & Sell) | Search by item, category or seller. Sort by price, list items, contact sellers and manage sales. |
 | Gate & Ride Share | Post a destination, meeting note, departure in IST and seats. Request to join, manage requests, mark a ride full or completed, or reopen it. |
 | Annapurna Mess Menu & Live Poll | View four meals per day, vote for a dessert and call nearby food outlets. Call to confirm hours and delivery. |
-| Profile & Socials | Edit your digital ID, crop a photo and set social links. Select System, Dark or Light for this device, change privacy and manage permissions. |
+| Profile & Socials | Edit your digital ID, reserve a handle, crop a photo, update your password, review activity and set social links. Select System, Dark or Light for this device, change privacy and manage permissions. |
 
 The verified Creator panel appears in **Profile & Socials**. Choose a branch, year and semester before opening **Add/Edit Subject**. Update the selected weekday under **Annapurna → Edit menu** and manage phone entries in **Nearby Food & Restaurant Numbers**. The initial meals and branches other than CSE are editable examples. The two initial restaurant numbers come from public business listings.
 
@@ -153,7 +165,7 @@ Firestore rules enforce ownership and the transition from pending to accepted. A
 
 To delete an account, go to **Account & sync → Delete account**, enter your password and confirm. The app deletes your records, releases the phone reservation together with the profile and deletes the Firebase sign-in. Keep the connection open throughout. Auth, Firestore and Realtime Database are separate services. A network interruption may require a retry. Other members’ comments on deleted posts may remain in their own records.
 
-The service worker caches the 27 application resources for offline use. Firebase data and credentials are excluded from the cache. Sign-in and remote sync require an internet connection. Users editing the same private workspace on two devices should let each save finish before editing from the other device. The latest write to a private workspace replaces its previous version.
+The service worker caches the 29 application resources for offline use. Firebase data and credentials are excluded from the cache. Sign-in and remote sync require an internet connection. Users editing the same private workspace on two devices should let each save finish before editing from the other device. The latest write to a private workspace replaces its previous version.
 
 Publish the checked-in Firestore rules before deploying this version. The marketplace opens listeners only while in use. A single-field query selects available, owned or flagged records in `marketplaceItems`. Search and price sorting run locally over that selection. Messages use participant queries on `marketplaceChats` and an ordered window of 40 entries from the open conversation’s `messages` subcollection. The client writes each message and inbox preview in one batch.
 
@@ -184,6 +196,7 @@ Attendance uses total classes attended divided by total classes held. Each cours
 | Files | Purpose |
 | --- | --- |
 | `index.html`, `styles.css`, `icons.js` | Shell, responsive layout, themes and icon library |
+| `activity.js`, `activity-store.js` | Private activity views, source links and paginated Firestore access |
 | `smart-feed.js`, `timeline-store.js`, `feed-test.cjs` | Feed ranking, Firestore pagination and local tests |
 | `app.js`, `data.js`, `compat.js` | Views, controls, demo records and local migration |
 | `admin.html`, `admin-test.cjs` | Standalone admin panel and local checks |

@@ -16,7 +16,7 @@ const CampusData=(()=>{
  const order=(a,b)=>a.time-b.time||a.id.localeCompare(b.id);
  const now=()=>Date.now()+300000;
  const from=c=>({id:c.id,author:c.author,time:c.time,body:text(c.body)});
- const personal='roll friends saved labs events cards courses priorCredits priorGpa accent light term selections baselines';
+ const personal='roll friends saved savedInfo labs events cards courses priorCredits priorGpa accent light term selections baselines';
  const publicFields='name branch year bio links photo skills';
  function profile(u){return encode({...pick(u,publicFields),friendCount:u.friends.length})}
  function readProfile(id,raw,user){
@@ -25,6 +25,8 @@ const CampusData=(()=>{
   u.year=choice([1,2,3,4,5,6],p.year);
   u.branch=text(p.branch,45)||u.branch;
   u.bio=text(p.bio,380);
+  // Handles come only from the directory's reserved, validated field.
+  u.username=/^[a-z][a-z0-9_]{2,23}$/.test(raw.username||'')?raw.username:'';
   u.photo=image(p.photo);
   u.links=Object.fromEntries(Object.keys(services).map(k=>[k,asURL(obj(p.links)[k])]));
   u.skills=list(p.skills).slice(0,72).map(s=>text(s,140)).filter(Boolean);
@@ -54,6 +56,12 @@ const CampusData=(()=>{
   }
   u.roll=text(p.roll,24);
   for(const k of ['friends','saved'])u[k]=[...new Set(list(p[k]).filter(validID))];
+  u.savedInfo=Object.create(null);
+  for(const id of u.saved){
+   const v=obj(p.savedInfo)[id];
+   if(['feed','discuss','vault'].includes(v?.source)&&Number.isSafeInteger(v.time)&&v.time>0&&v.time<=now())
+    u.savedInfo[id]={time:v.time,source:v.source};
+  }
   u.priorCredits=num(p.priorCredits,10000);u.priorGpa=num(p.priorGpa,10);
   u.accent=choice([0,1,2,3],p.accent);u.light=!!p.light;
   const records=k=>list(p[k]).filter(x=>validID(x?.id));

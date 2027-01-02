@@ -789,3 +789,56 @@ body.light[data-accent="3"]{--accent:#aa461a;--wash:#da6d2418}
 @media(prefers-reduced-motion:reduce){.fresh-pill:disabled svg{animation:none}}
 
 .feed-followup{text-align:center;align-items:center;padding-block:6px}
+
+/* Account settings and private activity */
+.id-main>div:last-child{min-width:0;overflow-wrap:anywhere}
+.public-handle{color:var(--accent);font-weight:570;overflow-wrap:anywhere}
+.account-settings{gap:6px}
+.account-settings .section-head{margin-bottom:4px}
+.account-link,.account-summary,.activity-view{display:flex;align-items:center;justify-content:flex-start;gap:13px;text-align:left;min-width:0}
+.account-summary{overflow-wrap:anywhere}
+.account-summary>.icon,.activity-panel>.between>.icon{color:var(--accent)}
+.account-link{width:100%;border-radius:14px;padding:10px 6px}
+.account-link:hover,.activity-row:hover{background:var(--wash)}
+.account-link>span:nth-child(2){flex:1;min-width:0}
+.account-link>.icon{color:var(--soft)}
+.account-link small,.account-summary small{margin-top:3px}
+.account-glyph{display:grid;place-items:center;flex:none;width:39px;height:39px;border-radius:13px;background:var(--wash);color:var(--accent)}
+.account-link:last-child .account-glyph{background:#9e8eff20;color:#b6a2ff}
+.light .account-link:last-child .account-glyph{color:#634acd}
+.recovery-row{border-top:1px solid var(--line);padding-top:15px}
+.recovery-row small{margin-top:4px}
+.activity-page>.between .text-btn{padding-left:0}
+.activity-panel{gap:18px}
+.activity-panel h2{margin-top:3px;font-size:23px}
+.activity-panel .eyebrow{color:var(--accent)}
+.activity-tabs{width:100%;display:grid;grid-template-columns:.85fr 1.3fr .85fr 1.15fr;gap:4px}
+.activity-tabs button{min-height:40px;padding-inline:3px;white-space:nowrap}
+.activity-feed{min-width:0}
+.activity-row{display:flex;align-items:center;border-radius:14px;gap:8px;padding:0 8px;transition:background .16s}
+.activity-row+.activity-row{box-shadow:0 -1px 0 var(--line)}
+.activity-view{flex:1;padding:16px 0;border-radius:10px}
+.activity-info{flex:1;min-width:0;display:grid;gap:3px}
+.activity-info>small,.activity-info>strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.activity-info>small:first-child{color:var(--accent);font-weight:550}
+.activity-info time{font-size:11.5px}
+.activity-row>.text-btn{min-height:40px;max-width:102px;font-weight:550}
+.activity-delete{color:#ff92a4}
+.light .activity-delete{color:#ac2245}
+.activity-history{display:flex;align-items:center;justify-content:center;gap:6px;flex-wrap:wrap;text-align:center}
+.activity-focus{box-shadow:0 0 0 2px var(--accent);border-radius:11px;background:var(--wash);scroll-margin-block:75px}
+@media(max-width:540px){
+ .activity-tabs{gap:1px;padding:3px;grid-template-columns:.82fr 1.3fr .8fr 1.06fr}
+ .activity-tabs button{font-size:12px;padding:8px 2px}
+ .activity-view{gap:9px}
+ .activity-view .account-glyph{width:32px;height:32px;border-radius:10px}
+ .activity-row{gap:4px;padding:0 1px}
+ .activity-row>.text-btn{padding:6px 2px 6px 5px;max-width:78px;font-size:12px}
+ .activity-info>strong{font-size:13px}
+ .recovery-row .text-btn{padding-left:0}
+}
+@media(max-width:360px){
+ .activity-panel{padding:12px}
+ .activity-tabs button{font-size:11.5px}
+ .activity-view .account-glyph{display:none}
+}

@@ -43,7 +43,7 @@ service cloud.firestore {
       return !s.matches('(?is).*(pornhub|xvideos|xnxx|xhamster|redtube|youporn|tube8|spankbang|onlyfans|fansly|brazzers|chaturbate|stripchat|livejasmin|bongacams|myfreecams|adultfriendfinder|eporner|tnaflix|nhentai|redgifs)[.][a-z].*');
     }
     function userData(d) {
-      return d.keys().hasOnly(['name','isCreator','isPrivate','avatarDataUrl','migrated'])
+      return d.keys().hasOnly(['name','isCreator','isPrivate','avatarDataUrl','migrated','username'])
         && text(d.name,50) && d.name.size() > 0 && d.isPrivate is bool && d.isCreator is bool
         && d.migrated is bool && text(d.avatarDataUrl,240000)
         && (d.avatarDataUrl == '' || d.avatarDataUrl.matches('^data:image/jpeg;base64,[A-Za-z0-9+/=]+$'));
@@ -72,15 +72,49 @@ service cloud.firestore {
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['email']) && ownEmail();
       allow delete: if recent() && own(id) && !existsAfter(lock(resource.data.phone)) && !existsAfter(person(id));
     }
+    // A normalized directory handle and its single reservation always change together.
+    function handlePath(h) { return /databases/$(database)/documents/usernames/$(h); }
+    function reserved(h) {
+      return h == '' || (h is string && h.matches('^[a-z][a-z0-9_]{2,23}$')
+        && getAfter(handlePath(h)).data.uid == uid());
+    }
+    function released(h) { return h == '' || !existsAfter(handlePath(h)); }
+    match /usernames/{handle} {
+      allow get: if member();
+      allow create: if member() && handle.matches('^[a-z][a-z0-9_]{2,23}$')
+        && request.resource.data.keys().hasOnly(['uid']) && request.resource.data.uid == uid()
+        && getAfter(person(uid())).data.username == handle;
+      allow delete: if verified() && resource.data.uid == uid()
+        && (!existsAfter(person(uid())) || getAfter(person(uid())).data.get('username','') != handle);
+    }
     // Creator status is set only through the privileged Firebase console.
     match /users/{id} {
       allow get: if (verified() && (own(id) || member())) || owner();
       allow list: if member() || owner();
       allow create: if verified() && own(id) && existsAfter(info(id)) && userData(request.resource.data)
-        && request.resource.data.isCreator == false;
+        && reserved(request.resource.data.get('username','')) && request.resource.data.isCreator == false;
       allow update: if verified() && own(id) && existsAfter(info(id)) && userData(request.resource.data)
-        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['isCreator']);
-      allow delete: if recent() && own(id) && exists(info(id)) && !existsAfter(info(id));
+        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['isCreator'])
+        && (resource.data.get('username','') == request.resource.data.get('username','')
+          || (reserved(request.resource.data.get('username','')) && released(resource.data.get('username',''))));
+      allow delete: if recent() && own(id) && exists(info(id)) && !existsAfter(info(id))
+        && released(resource.data.get('username',''));
+      // Small owner-only references. Each sparse time field has its own single-field index.
+      match /activity/{entry} {
+        function recorded(d,clock,prefix) {
+          return d.keys().hasOnly(['source','item','root','snippet',clock])
+            && d[clock] is int && d[clock] > 0 && d[clock] <= request.time.toMillis()+300000
+            && entry == prefix + d.item;
+        }
+        function validActivity(d) {
+          return d.source in ['feed','discuss'] && text(d.snippet,180)
+            && d.item.matches('^[a-zA-Z0-9_-]{1,150}$') && d.root.matches('^[a-zA-Z0-9_-]{1,150}$')
+            && (recorded(d,'likesAt','like_') || recorded(d,'commentsAt','comment_') || recorded(d,'postsAt','post_'));
+        }
+        allow get, delete: if own(id) && member();
+        allow list: if own(id) && member() && request.query.limit <= 20;
+        allow create, update: if own(id) && member() && validActivity(request.resource.data);
+      }
       match /wall/{post} {
         allow read: if visible(id);
         allow create, update: if member() && own(id) && request.resource.data.keys().hasOnly(['value'])

@@ -132,7 +132,7 @@ function avatar(u,size=40){
  return btn('peer',u.id,body,'avatar',`Open ${u.name}’s profile`,`style="--size:${size}px;--avatar:${color}"`);
 }
 function author(u,sub='',size=40){
- return `<div class="author">${avatar(u,size)}<div class="identity">${peerName(u)}<small>${sub||(Campus.locked(u)?'Private account':esc(u.branch)+' · Year '+esc(u.year))}</small></div></div>`;
+ return `<div class="author">${avatar(u,size)}<div class="identity">${peerName(u)}<small>${u.username?'@'+esc(u.username)+' · ':''}${sub||(Campus.locked(u)?'Private account':esc(u.branch)+' · Year '+esc(u.year))}</small></div></div>`;
 }
 const friendBtn=(id,compact=false)=>Campus.friendButton(id,compact);
 function rich(s){
@@ -167,7 +167,7 @@ function draw(){
  Marketplace.drawn();
  if(keep&&$('#composer'))$('#composer').replaceWith(keep);
  if(overlay)paintModal();
- if(current==='profile')Studio.refresh();
+ if(current==='profile'&&!Activity.visible())Studio.refresh();
  SmartFeed.drawn(position);
 }
 function commit(msg=''){if(save()){draw();if(msg)toast(msg);return true}return false}
@@ -187,8 +187,16 @@ function route(){
  overlay=null;backStack=[];if(modal.open)modal.close();drawer(false);
  const [key,id]=location.hash.slice(1).split('/');
  current=Object.hasOwn(pages,key)?key:'dashboard';
+ Activity.route();
  document.title=pages[current]+' · StudyHub - Campus OS (JUET Guna)';
  draw();window.scrollTo(0,0);main.focus({preventScroll:true});
+ if(Activity.visible()){void Activity.load();return}
+ if(current==='rides'&&id){
+  const target=$$('[data-ride]',main).find(x=>x.dataset.ride===id);
+  if(target){target.closest('article')?.classList.add('activity-focus');target.scrollIntoView?.({block:'center'})}
+  else toast('This ride is no longer available.');
+  return;
+ }
  if(!id){Academics.welcome();return}
  const kind=({feed:post(id)&&'post',discuss:thread(id)&&'thread',friends:who(id)&&'peer',vault:find(data.notes,id)&&'resource'})[current];
  if(kind)openModal(kind,id,true);
@@ -288,14 +296,15 @@ function sharedPosts(id){
 function idCard(u){
  const self=mine(u.id);
  return `<section class="panel id-card"><div class="between"><span class="eyebrow">JUET Guna &nbsp; / &nbsp; Student ID</span>${icon('cap',26)}</div>
- <div class="id-main">${avatar(u,86)}<div><h2>${esc(u.name)}${Campus.badge(u)}</h2><div>${esc(u.branch)} · Year ${esc(u.year)}${self&&Academics.term()?` · Semester ${Academics.planFor().semester}`:''}</div><small>${esc(u.roll||(live()&&!self?'Private roll number':'Roll number not set'))}</small></div></div>
+ <div class="id-main">${avatar(u,86)}<div><h2>${esc(u.name)}${Campus.badge(u)}</h2>${u.username?`<div class="public-handle">@${esc(u.username)}</div>`:''}<div>${esc(u.branch)} · Year ${esc(u.year)}${self&&Academics.term()?` · Semester ${Academics.planFor().semester}`:''}</div><small>${esc(u.roll||(live()&&!self?'Private roll number':'Roll number not set'))}</small></div></div>
  <p>${esc(campus)}</p><p class="bio">${nl(u.bio)}</p>${socials(u)}
  <div class="id-stats">${[[u.friendCount??u.friends.length,'Friends'],[ownPosts(u.id).length,'Posts'],[karma(u.id),'Karma']].map(([v,n])=>`<div><b>${v}</b><small>${n}</small></div>`).join('')}</div>
  ${self?btn('open','edit',icon('edit',16)+'Edit Profile &amp; Links','primary'):friendBtn(u.id)}</section>`;
 }
 function profilePage(){
+ if(Activity.visible())return Activity.page();
  const u=me();
- return `<div class="two"><div class="stack">${idCard(u)}${Academics.card()}${Campus.settings()}${Studio.privacy()}<section class="panel block stack">${typeof Cloud==='undefined'?'':Cloud.panel()}
+ return `<div class="two"><div class="stack">${idCard(u)}${Activity.settings()}${Academics.card()}${Campus.settings()}${Studio.privacy()}<section class="panel block stack">${typeof Cloud==='undefined'?'':Cloud.panel()}
  ${live()?'':`<div class="stack">${heading('Local accounts')}
  <div>${esc(u.email)}<small>Demo sign-in on this device</small></div>
  ${btn('open','accounts',icon('user')+'Switch account / Sign up','secondary')}
@@ -311,8 +320,10 @@ function editProfile(){
  const u=me();
  return form('edit',`<div class="row wrap">${avatar(u,54)}${imageField(false)}</div>
  ${u.photo?'<label class="row"><input name="remove" type="checkbox"> Restore default avatar</label>':''}
- <div class="two form-grid">${field('Name','name',u.name,'required maxlength="50"')}${field(live()?'Roll number (private)':'Roll number','roll',u.roll,'maxlength="24"')}
+ <div class="two form-grid">${field('Display Name','name',u.name,'required maxlength="50" autocomplete="name"')}${field(live()?'Roll number (private)':'Roll number','roll',u.roll,'maxlength="24"')}
  ${Academics.profileFields(u)}</div>
+ ${field('Username (optional)','username',u.username?'@'+u.username:'','maxlength="25" autocomplete="off" autocapitalize="none" placeholder="@username" spellcheck="false"')}
+ <small>Start with a letter. Use 3–24 letters, digits or underscores. Your handle is visible in the directory. Clear it to release it.</small>
  ${area('Bio','bio',u.bio,'maxlength="380" rows="3"')}${field('Skills, separated by commas','skills',u.skills.join(', '),'maxlength="140"')}
  <h3>Social profiles</h3><small>Paste full URLs or omit https://. Blank fields use the platform home page.</small>
  ${Object.entries(services).map(([k,[label,home]])=>field(label,k,u.links[k]||'',`placeholder="${home}…" maxlength="1000" inputmode="url"`)).join('')}`,'Save changes');
@@ -338,7 +349,7 @@ function postCard(p,context=''){
  ${act('repost','repost',p.boosts+p.shares.length,'Repost',p.shares.includes(data.active))}
  ${ib('share','feed/'+p.id,'share','Share post')}
  ${act('savePost','bookmark','','Bookmark',me().saved.includes(p.id))}</div>
- ${expanded?`<section class="stack replies"><h3>Comments · ${p.replies.length}</h3>${p.replies.map(r=>`<div>${author(who(r.author),timeLabel(r.time),30)}<div class="copy">${rich(r.body)}</div></div>`).join('')}
+ ${expanded?`<section class="stack replies"><h3>Comments · ${p.replies.length}</h3>${p.replies.map(r=>`<div data-response="${esc(r.id)}">${author(who(r.author),timeLabel(r.time),30)}<div class="copy">${rich(r.body)}</div></div>`).join('')}
   ${SmartFeed.activity('feed',p.id)}<form data-form="comment" data-id="${p.id}" class="row"><input name="body" aria-label="Comment" placeholder="Add a comment…" required maxlength="1200"><button class="primary">Reply</button></form></section>`:''}</article>`;
 }
 function feed(){
@@ -358,8 +369,8 @@ function peerResults(){
  const peers=data.people.filter(u=>(ranked||!mine(u.id))&&Campus.directoryMatch(u.id));
  if(ranked)peers.sort((a,b)=>karma(b.id)-karma(a.id));
  return peers.map((u,i)=>{
- if(Campus.locked(u))return contains(u.name,ui.peerQuery)?Campus.lockCard(u):'';
- if(!contains([u.name,u.branch,'Year '+u.year,u.roll,...u.skills].join(' '),ui.peerQuery))return '';
+ if(Campus.locked(u))return contains([u.name,u.username?'@'+u.username:''].join(' '),ui.peerQuery)?Campus.lockCard(u):'';
+ if(!contains([u.name,u.username?'@'+u.username:'',u.branch,'Year '+u.year,u.roll,...u.skills].join(' '),ui.peerQuery))return '';
  return `<article class="panel block student stack"><div class="between">${author(u,'',46)}${ranked?tag('#'+(i+1),'gold'):''}</div>
  <div class="row wrap">${u.skills.map(s=>tag(s,'slate')).join('')}</div>
  <p class="muted">${esc(u.bio)}</p>${socials(u)}
@@ -393,7 +404,7 @@ function replyForm(t,parent=''){
 function commentTree(t,parent='',depth=0){
  return t.comments.filter(c=>c.parent===parent).map(c=>{
   const hidden=collapsed.has(c.id),isReply=overlay.reply===c.id;
-  return `<div class="comment-node ${depth>4?'flat':''}"><div class="row wrap meta">${btn('collapse',c.id,hidden?'[+]':'[–]','fold',hidden?'Expand branch':'Collapse branch')}${peerName(who(c.author))}${timeLabel(c.time)}${hidden?tag(score(c)+' votes'):''}</div>
+  return `<div class="comment-node ${depth>4?'flat':''}" data-response="${esc(c.id)}"><div class="row wrap meta">${btn('collapse',c.id,hidden?'[+]':'[–]','fold',hidden?'Expand branch':'Collapse branch')}${peerName(who(c.author))}${timeLabel(c.time)}${hidden?tag(score(c)+' votes'):''}</div>
   ${hidden?'':`<div class="copy">${rich(c.body)}</div><div class="row">${voteBar(c,t.id)}${btn('reply',c.id,icon('comment',15)+'Reply','text-btn')}</div>
   ${isReply?replyForm(t,c.id):''}${commentTree(t,c.id,depth+1)}`}</div>`;
  }).join('');
@@ -529,7 +540,8 @@ function suggestions(q=''){
  const items=[
  ...Object.entries(pages).map(([id,t])=>[id,t,'Page',id,'']),
  ...Academics.rows().map(c=>['vault',Curriculum.label(c.code,c.name),'Subject','course/'+c.slot,(Curriculum.aliases[c.code]||[]).join(' ')]),
- ...data.people.map(p=>['profile',p.name,'Student','friends/'+p.id,Campus.locked(p)?'':[p.roll,p.branch,p.skills.join(' ')].join(' ')]),
+ ['clock','Your Activity','Profile','profile/activity','likes comments saved my posts listings'],
+ ...data.people.map(p=>['profile',p.name,'Student','friends/'+p.id,[p.username?'@'+p.username:'',...(Campus.locked(p)?[]:[p.roll,p.branch,p.skills.join(' ')])].join(' ')]),
  ...data.notes.map(n=>['vault',n.title,'Resource','vault/'+n.id,[n.subject,n.type,n.text,n.file?.name,who(n.author)?.name].join(' ')]),
  ...data.posts.filter(Campus.allowed).map(p=>['feed',p.body.slice(0,90)||p.link||'Post by '+who(p.author).name,'Post','feed/'+p.id,[p.body,p.link,who(p.author).name].join(' ')]),
  ...data.threads.map(t=>['discuss',t.title,'Thread','discuss/'+t.id,t.channel+' '+t.body])
@@ -540,13 +552,14 @@ function suggestions(q=''){
 function modalView({kind,id}){
  const u=me();
  switch(kind){
+ case 'activityDelete':return Activity.confirm(id);
  case 'privacy':return ['Device access',Studio.privacy()];
  case 'palette':return ['Search StudyHub',`<div class="stack"><label class="searchbox">${icon('search')}<input autofocus type="search" id="cmd" placeholder="Pages, subjects, people, notes, posts or discussions…" aria-label="Search everything"></label><div id="suggestions">${suggestions()}</div><small>↑ ↓ to navigate · Enter to open · Esc to close</small></div>`,'palette'];
  case 'cloud':return Cloud.dialog(id);
  case 'campus':return Campus.dialog(id);
  case 'market':return Marketplace.dialog(id);
  case 'semester':return Academics.dialog();
- case 'accountMenu':return ['Your account',`<div class="stack">${author(u)}${socials(u)}${btn('nav','profile','Profile &amp; Socials','secondary')}${btn('open','edit','Edit Profile &amp; Links','secondary')}${typeof Cloud==='undefined'?'':btn('cloud','home',live()?'Account & sync':'Sign in or create account','primary')}${live()?'':btn('open','accounts','Switch account / Sign up','secondary')}</div>`];
+ case 'accountMenu':return ['Your account',`<div class="stack">${author(u)}${socials(u)}${btn('nav','profile','Profile &amp; Socials','secondary')}${btn('open','edit','Edit Profile &amp; Links','secondary')}${btn('activity','open','Your Activity','secondary')}${btn('cloud','security','Security &amp; Password','secondary')}${typeof Cloud==='undefined'?'':btn('cloud','home',live()?'Account &amp; sync':'Sign in or create account','primary')}${live()?'':btn('open','accounts','Switch account / Sign up','secondary')}</div>`];
  case 'accounts':return ['Switch account / Sign up',`<div class="stack"><p class="muted">Local demo only. A simulated code appears here. No email is sent.</p>
  ${data.people.filter(p=>p.email).map(p=>btn('switch',p.id,`${esc(p.name)}${mine(p.id)?' · Current':''}<small>${esc(p.email)}</small>`,'secondary wrap')).join('')}
  ${form('signup',field('Email address','email','','type="email" required maxlength="120"')+field('Name for a new account','name','','maxlength="50"'),'Get demo code')}</div>`];
@@ -592,6 +605,7 @@ function handle(action,id,el){
  if(action==='upvote'||action==='downvote')SmartFeed.mark(id.split(':')[0]);
  if(action==='share'&&/^(feed|discuss)\//.test(id))SmartFeed.mark(id.split('/')[1]);
  switch(action){
+ case 'activity':return Activity.action(id,el);
  case 'timeline':return SmartFeed.action(id,el);
  case 'cloud':return Cloud.action(id);
  case 'campus':return Campus.action(id,el);
@@ -621,9 +635,10 @@ function handle(action,id,el){
 
  case 'saveThread':case 'savePost':case 'saveNote':{
   flip(u.saved,id);const on=u.saved.includes(id);
+  Activity.bookmark(u,id,action,on);
   if(commit(on?'Bookmarked':'Bookmark removed')&&live()&&action!=='saveNote')return CampusStore.state().timeline.saveSignal(id,on);
   return}
- case 'heart':flip(post(id).hearts,u.id);return commit();
+ case 'heart':flip(post(id).hearts,u.id);Activity.liked(id,post(id).hearts.includes(u.id));return commit();
  case 'repost':flip(post(id).shares,u.id);return commit(post(id).shares.includes(u.id)?'Reposted to your profile':'Repost removed');
  case 'comments':
  if(overlay?.kind==='post'&&overlay.id===id){$('.replies input',modal)?.focus();return}
@@ -631,7 +646,7 @@ function handle(action,id,el){
  case 'openDelete':return openModal('delete',id);
  case 'deletePost':
  if(!mine(post(id).author))return;
- data.posts=data.posts.filter(p=>p.id!==id);for(const p of data.people)p.saved=p.saved.filter(x=>x!==id);
+ data.posts=data.posts.filter(p=>p.id!==id);for(const p of data.people){p.saved=p.saved.filter(x=>x!==id);delete p.savedInfo?.[id];delete p.likedAt?.[id]}
  closeAll();return commit('Post deleted');
  case 'clearImage':{
  const box=el.closest('.photo-field');delete box.dataset.loading;clearTimeout($('[name=imageUrl]',box)?.delay);$$('input',box).forEach(i=>i.value='');return preview(box,'')}
@@ -644,7 +659,7 @@ function handle(action,id,el){
  case 'collapse':if(collapsed.has(id))collapsed.delete(id);else collapsed.add(id);return paintModal();
  case 'upvote':case 'downvote':{
  const [tid,cid]=id.split(':'),t=thread(tid),target=tid===cid?t:find(t.comments,cid),v=action==='upvote'?1:-1;
- target.votes[u.id]=target.votes[u.id]===v?0:v;return commit()}
+ target.votes[u.id]=target.votes[u.id]===v?0:v;Activity.liked(cid,target.votes[u.id]===1);return commit()}
  case 'starred':ui.starred=!ui.starred;return draw();
  case 'noteUp':{const n=find(data.notes,id);if(!n)return toast('Material unavailable.');flip(n.ups,u.id);return commit()}
  case 'download':return VaultFiles.download(find(data.notes,id));
@@ -704,7 +719,13 @@ function submit(formEl){
  return switchTo(p.id)}
  case 'edit':{
  const links=Object.fromEntries(Object.keys(services).map(k=>[k,normalise(f[k])]));
- Object.assign(u,{name:f.name,branch:f.branch||u.branch,year:+f.year||u.year,bio:f.bio,roll:f.roll,skills:f.skills.split(',').map(x=>x.trim()).filter(Boolean),links,photo:f.remove?'':f.upload||u.photo});
+ const username=(f.username||'').replace(/^@/,'').toLowerCase();
+ if(username&&!/^[a-z][a-z0-9_]{2,23}$/.test(username))return toast('Use 3–24 letters, digits or underscores and start with a letter.');
+ if(username&&data.people.some(p=>p.id!==u.id&&p.username===username))return toast('That username is already taken. Try another one.');
+ if(!f.name||f.name.length>50)return toast('Use a display name of 1–50 characters.');
+ const changed={...u,username,name:f.name,branch:f.branch||u.branch,year:+f.year||u.year,bio:f.bio,roll:f.roll,skills:f.skills.split(',').map(x=>x.trim()).filter(Boolean),links,photo:f.remove?'':f.upload||u.photo};
+ if(live())return Cloud.editProfile(changed,formEl);
+ Object.assign(u,changed);
  msg='Profile updated';break}
  case 'post':
  if(!image&&!f.audio&&!f.body&&!f.link)return toast('Add text, a link, a photo or a voice note to post.');
