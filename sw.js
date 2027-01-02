@@ -1,6 +1,6 @@
 // Change VERSION when shipping an updated shell. Keep other Pages apps' caches intact.
 // Cache only the app shell. Listings, contact details and messages stay outside this cache.
-const VERSION='v13';
+const VERSION='v14';
 const ROOT=self.registration.scope;
 const PREFIX='studyhub:'+ROOT+':';
 const CACHE=PREFIX+VERSION;

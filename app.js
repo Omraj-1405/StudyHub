@@ -29,6 +29,16 @@ function parseDemo(raw){
   const u=d.people.find(p=>p?.id===d.active);
   if(!u||typeof u.name!=='string'||!u.links||!['courses','events','friends','labs','cards','saved'].every(k=>Array.isArray(u[k])))return null;
   for(const p of d.posts)for(const [i,r] of (p.replies||[]).entries())r.id??='reply'+i;
+  // Older demo saves recorded accepted friends on the demo owner's card only.
+  // Repair the sample accounts in memory. Firebase relationships never use this code.
+  const sample=d.people.find(p=>p.id==='om');
+  for(const friendId of sample?.friends||[]){
+   const peer=d.people.find(p=>p.id===friendId);
+   if(!peer||peer===sample||!Array.isArray(peer.friends)||peer.friends.includes(sample.id))continue;
+   const pair=r=>(r.from===sample.id&&r.to===friendId)||(r.from===friendId&&r.to===sample.id);
+   if(d.dmBlocks?.some(pair)||d.requests?.some(r=>r.status==='pending'&&pair(r)))continue;
+   peer.friends.push(sample.id);
+  }
   return d;
  }catch{return null}
 }

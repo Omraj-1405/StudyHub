@@ -858,9 +858,11 @@ body.light[data-accent="3"]{--accent:#aa461a;--wash:#da6d2418}
 .dm-grid{display:grid;grid-template-columns:minmax(276px,30%) minmax(0,1fr);gap:var(--gap);height:calc(100vh - 140px);height:calc(100dvh - 140px);min-height:480px}
 .dm-grid .panel{min-width:0;min-height:0;overflow:hidden}
 .dm-inbox{display:flex;flex-direction:column;gap:14px;padding:18px}
-.dm-inbox .tabs{align-self:stretch;display:flex}
-.dm-inbox .tabs button{flex:1;padding-inline:7px}
-.dm-inbox .searchbox{width:100%}
+.dm-inbox .tabs{width:100%;flex:none;display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
+.dm-inbox .tabs button{white-space:nowrap;padding-inline:3px;min-height:34px}
+.dm-inbox .searchbox{width:100%;flex:none;min-width:0}
+#dm-people .empty{padding:24px 10px}
+main[data-page=messages]{padding-bottom:20px}
 #dm-people{flex:1;overflow:auto;min-height:96px;display:flex;flex-direction:column;gap:5px}
 .dm-person{display:flex;align-items:center;width:100%;padding:12px 9px;gap:11px;text-align:left;min-height:64px;flex:none;border:1px solid transparent;border-radius:14px;background:none;color:var(--ink)}
 .dm-person:hover,.dm-person.selected{background:var(--wash);border-color:var(--line)}
@@ -898,7 +900,8 @@ body.light[data-accent="3"]{--accent:#aa461a;--wash:#da6d2418}
 .dm-write textarea{flex:1;min-height:44px;max-height:110px;resize:vertical}
 .dm-write .primary{align-self:flex-end;min-height:43px}
 @media(max-width:800px){
- .dm-grid{grid-template-columns:1fr;height:calc(100dvh - 110px);min-height:370px}
+ main[data-page=messages]{padding-bottom:14px}
+ .dm-grid{grid-template-columns:1fr;height:calc(100vh - 110px);height:calc(100dvh - 110px);min-height:370px}
  .dm-grid:not(.dm-open) .dm-room,.dm-grid.dm-open .dm-inbox{display:none}
  .dm-back{display:inline-flex}
  .dm-head{gap:6px;padding:12px 9px}
@@ -909,4 +912,5 @@ body.light[data-accent="3"]{--accent:#aa461a;--wash:#da6d2418}
  .dm-settings{gap:4px}
 }
 @media(max-height:560px){.dm-grid .dm-inbox{overflow:auto}.dm-grid{min-height:440px}}
-@media(max-width:400px){#top .top-tools button{width:26px}#top h1{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;min-width:0}.dm-head .icon-btn{width:32px}.dm-head .author{gap:6px}.dm-bubble{padding:9px 11px}}
+@media(max-width:400px){#top .top-tools button{width:26px}#top:has(+ main[data-page=messages]) h1{font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.dm-head .icon-btn{width:32px}.dm-head .author{gap:6px}.dm-bubble{padding:9px 11px}}
+@media(max-width:345px){#top{padding-inline:7px;gap:1px}#top .trigger{width:29px}.dm-inbox{gap:10px}.dm-person{min-height:59px}.dm-inbox .tabs button{font-size:12px}}

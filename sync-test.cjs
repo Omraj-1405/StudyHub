@@ -162,6 +162,16 @@ function client(uid,verified=true,local=new Map(),offline=false){
 const flush=()=>new Promise(resolve=>setImmediate(resolve));
 (async()=>{
  const a=client('alice'),b=client('bob',false);
+ check(a.run(`(()=>{
+  const demo=seed(),friend=demo.people.find(u=>u.id==='riya');
+  friend.friends=[];
+  const restore=()=>parseDemo(JSON.stringify(demo)).people.find(u=>u.id==='riya').friends.includes('om');
+  if(!restore())return false;
+  demo.requests.push({from:'om',to:'riya',status:'pending'});
+  if(restore())return false;
+  demo.requests=[];demo.dmBlocks=[{from:'riya',to:'om'}];
+  return !restore();
+ })()`),'Older demo friends are restored without granting pending or blocked access');
  const refresh=async(c,page='feed')=>{
   await c.run(`SmartFeed.refresh('${page}')`);await flush();
   if(c.run(`SmartFeed.bar('${page}').includes('Show ')`)){
