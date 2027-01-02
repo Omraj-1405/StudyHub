@@ -4,7 +4,7 @@ const FeedRank=(()=>{
  const limit=25,historyLimit=100,awayMs=300000;
  const count=n=>Number.isFinite(n)?Math.max(0,n):0;
  const newest=(a,b)=>b.time-a.time||b.id.localeCompare(a.id);
- function points({likes,comments,saves,isFriend,time},now=Date.now()){
+ function points({likes,comments,saves,isFriend,time},now=typeof CampusTime==='undefined'?Date.now():CampusTime.now()){
   const hoursAgo=Math.max(0,(now-time)/3600000);
   return (count(likes)+3*count(comments)+4*count(saves)+(isFriend?5:0))/Math.pow(hoursAgo+2,1.5);
  }
@@ -29,7 +29,7 @@ const FeedRank=(()=>{
    out.push(pool.splice(pick,1)[0]);
   }
  }
- function rank(list,seen,now=Date.now()){
+ function rank(list,seen,now=typeof CampusTime==='undefined'?Date.now():CampusTime.now()){
   const sorted=list.map(x=>({...x,points:points(x,now)})).sort((a,b)=>b.points-a.points||newest(a,b));
   const out=[];
   mix(sorted.filter(x=>!seen.has(x.id)),out);

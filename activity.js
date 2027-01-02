@@ -25,13 +25,13 @@ const Activity=(()=>{
  }
  function bookmark(u,id,action,on){
   u.savedInfo??={};
-  if(on)u.savedInfo[id]={time:Date.now(),source:action==='saveNote'?'vault':action==='saveThread'?'discuss':'feed'};
+  if(on)u.savedInfo[id]={time:CampusTime.now(),source:action==='saveNote'?'vault':action==='saveThread'?'discuss':'feed'};
   else delete u.savedInfo[id];
  }
  function liked(id,on){
   if(live())return;
   const u=me();u.likedAt??={};
-  if(on)u.likedAt[id]=Date.now();else delete u.likedAt[id];
+  if(on)u.likedAt[id]=CampusTime.now();else delete u.likedAt[id];
  }
  function invalidate(changes){
   if(!session||!visible())return;
@@ -44,7 +44,7 @@ const Activity=(()=>{
    s.old=s.old.filter(r=>r.tab!==tabs[tab]||r.item!==id);
    if(value&&tab===0){
     const x=JSON.parse(value);
-    if(x.like||x.vote===1)p.rows.set(id,{item:id,root:x.thread||id,source:x.vote?'discuss':'feed',time:Date.now(),tab:tabs[tab]});
+    if(x.like||x.vote===1)p.rows.set(id,{item:id,root:x.thread||id,source:x.vote?'discuss':'feed',time:CampusTime.now(),tab:tabs[tab]});
    }
   }
  }

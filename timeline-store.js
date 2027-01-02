@@ -115,7 +115,7 @@ const TimelineStore=(()=>{
    if(!permitted.has(author(id)))return;
    try{
     const row=await F.getDocFromServer(doc(wall(id)));
-    if(current()&&permitted.has(author(id)))return row.data()?.value||null;
+    if(current()&&permitted.has(author(id)))return CampusTime.value(row.data())||null;
    }catch(e){if(e.code!=='permission-denied')throw e}
   }
   async function signals(ids){
@@ -184,7 +184,7 @@ const TimelineStore=(()=>{
     }));
    }else for(const row of pageDocs){
     const d=row.data();
-    if(d.kind==='threads'&&isPost(d.id,d.uid))incoming.set(d.id,d.value);
+    if(d.kind==='threads'&&isPost(d.id,d.uid))incoming.set(d.id,CampusTime.value(d));
    }
    const existing=feed?postMap:threads;
    const ids=[...incoming.keys()].filter(id=>incoming.get(id)&&(!feed||permitted.has(author(id))));
@@ -215,7 +215,7 @@ const TimelineStore=(()=>{
   async function byIds(page,ids){
    const feed=page==='feed',rev=serial;
    const entries=await Promise.all(ids.slice(0,pageSize).filter(id=>isPost(id,author(id))).map(async id=>{
-    const value=feed?await resolve(id):(await F.getDocFromServer(doc(thread(id)))).data()?.value;
+    const value=feed?await resolve(id):CampusTime.value((await F.getDocFromServer(doc(thread(id)))).data());
     return value&&{id,value};
    }));
    const found=entries.filter(Boolean);
@@ -265,7 +265,7 @@ const TimelineStore=(()=>{
    }
    for(const map of [threads,actions])for(const d of map.values()){
     const u=community[d.uid];if(!u||!valid(d.id))continue;
-    u[d.kind]??=Object.create(null);u[d.kind][d.id]=d.value;
+    u[d.kind]??=Object.create(null);u[d.kind][d.id]=CampusTime.value(d);
    }
    for(const [id,n] of totals){
     const u=community[author(id)];if(!u)continue;

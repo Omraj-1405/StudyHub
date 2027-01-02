@@ -104,7 +104,7 @@ function seed(){
  ['priya',640,'Anyone up for a Python and Arduino study session after lunch? #Python','Question','',12,2],
  ['om',1080,'Building a little dashboard to keep labs and attendance in one place. What else would you track? #JUET','Question','',8,1]
  ].map(([author,min,body,tag,image,likes,boosts],i)=>({id:'p'+i,author,time:ago(min),body,tag,image,likes,boosts,hearts:[],shares:[],replies:[]}));
- posts[0].replies=[{author:'kabir',time:ago(7),body:'The example for 3NF helped. Thanks!'}, {author:'om',time:ago(4),body:'Saving this for revision.'}];
+ posts[0].replies=[{id:'reply0',author:'kabir',time:ago(7),body:'The example for 3NF helped. Thanks!'}, {id:'reply1',author:'om',time:ago(4),body:'Saving this for revision.'}];
  const topics=[
  ['What should I revise before the DBMS T2?','I have two evenings left. Is it better to start with **normalisation** or transactions?','Exams','Start with candidate keys, then try one decomposition.','I’ll bring the practice set to the library.'],
  ['Good way to practise automata conversions?','I keep losing a state when converting an NFA to a DFA.','Help','List the reachable subsets in a queue.','Include the empty subset if a transition needs it.'],
@@ -141,3 +141,36 @@ function seed(){
   requests:[{key:'dev~om',from:'dev',to:'om',status:'pending'}],
   rides:[{key:'auto1',host:'riya',destination:'Guna railway station',seats:2,departure:Date.now()+7200000,note:'Meet at the main gate to split an auto.',status:'Open'}]};
 }
+
+// Anchor the clock to a committed Firebase timestamp. Monotonic ticks ignore edits to the phone's date.
+const CampusTime=(()=>{
+ const day=86400000,offset=19800000;
+ let epoch=0,anchor=0;
+ const tick=()=>globalThis.performance?.now?.()??Date.now();
+ const ms=v=>Number(v?.toMillis?.()??v)||0;
+ const now=()=>epoch?epoch+Math.max(0,Math.floor(tick()-anchor)):Date.now();
+ const date=t=>new Date(t+offset).toISOString().slice(0,10);
+ const short=t=>new Date(t).toLocaleDateString('en-GB',{day:'numeric',month:'short',timeZone:'Asia/Kolkata'});
+ function relative(t,at=now()){
+  const delta=Math.max(0,at-ms(t)),mins=Math.floor(delta/60000),hours=Math.floor(mins/60);
+  if(mins<1)return 'Just now';
+  if(hours<1)return mins+' min ago';
+  if(hours<24)return hours+' hour'+(hours===1?'':'s')+' ago';
+  return date(at-day)===date(ms(t))?'Yesterday':short(ms(t));
+ }
+ function valid(t,lifetime,at=now()){return ms(t)>0&&ms(t)+lifetime>at}
+ function synced(){return !!epoch}
+ async function sync(F,db,id){
+  const ref=F.doc(db,'timeChecks/'+id);
+  const start=tick();
+  await F.setDoc(ref,{at:F.serverTimestamp()});
+  const mid=tick(),row=await F.getDocFromServer(ref);
+  const t=ms(row.data()?.at);
+  if(t){epoch=t;anchor=(start+mid)/2}
+ }
+ function value(d){
+  if(!d?.createdAt||typeof d.value!=='string')return d?.value;
+  try{return JSON.stringify({...JSON.parse(d.value),time:ms(d.createdAt)})}catch{return d.value}
+ }
+ return {day,date,ms,now,sync,synced,valid,relative,value};
+})();

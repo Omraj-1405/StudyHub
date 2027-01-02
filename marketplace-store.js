@@ -5,6 +5,10 @@ const MarketDB=(()=>{
  const collection='marketplaceItems',chats='marketplaceChats';
  const safe=s=>typeof s==='string'&&/^[\w-]{1,150}$/.test(s);
  const time=t=>Number(t?.toMillis?.()??t)||Date.now();
+ function cutoff(F,chat){
+  const t=CampusTime.now()-CampusTime.day+5000;
+  return chat.openedAt&&time(chat.openedAt)>t?F.where('createdAt','>=',chat.openedAt):F.where('createdAt','>',F.Timestamp.fromMillis(t));
+ }
  function unpack(d){
   const v=d.data({serverTimestamps:'estimate'});
   return {...v,key:d.id,createdAt:time(v.createdAt)};
@@ -44,32 +48,47 @@ const MarketDB=(()=>{
    });
    return;
   }
-  // Two single-field participant queries keep inboxes private without a composite index.
-  const halves=new Map();
-  const [item,buyer]=thread.split('~');
-  let reading=false;
-  for(const role of ['sellerUid','buyerUid']){
-   watch(where(chats,role,id),snap=>{
-    halves.set(role,snap.docs.map(unpack));
-    s.pending=halves.size<2;
+// Inbox documents store routing information only. Fetch bodies from the selected room.
+  const halves=new Map(),[item,buyer]=thread.split('~'),ride=item.startsWith('ride-');
+  const sourceId=ride?item.slice(5):item,room=(ride?'rideChats/'+thread.slice(5):chats+'/'+thread);
+  let reading='';
+  for(const group of [chats,'rideChats'])for(const role of ['sellerUid','buyerUid']){
+   watch(where(group,role,id),snap=>{
+    if(snap.metadata?.hasPendingWrites)return;
+    halves.set(group+role,snap.docs.map(d=>{
+     const c=unpack(d);
+     if(group==='rideChats')c.key='ride-'+c.key;
+     delete c.lastText;
+     return c;
+    }));
+    s.pending=halves.size<4;
     s.chats=[...halves.values()].flat();
-    if(reading||!thread||!s.chats.some(c=>c.key===thread))return;
-    reading=true;
-    const log=F.query(col(chats+'/'+thread+'/messages'),F.orderBy('createdAt','desc'),F.limit(limit+1));
-    watch(log,r=>{
+    const entry=s.chats.find(c=>c.key===thread);
+    if(!entry||!CampusTime.synced()){s.history=[];reading='';return}
+    const latest=entry.latestId;
+    if(reading===latest)return;
+    reading=latest;
+    // A short safety margin prevents a query crossing the rules boundary in flight.
+    const log=F.query(col(room+'/messages'),cutoff(F,entry),F.orderBy('createdAt','desc'),F.limit(limit+1));
+    F.getDocsFromServer(log).then(r=>{
+     if(scope!==s||reading!==latest)return;
      s.more=r.docs.length>limit;
      s.history=r.docs.slice(0,limit).map(unpack).reverse();
-    });
+     s.problem=false;Marketplace.receive();refreshExpiry();
+    }).catch(()=>{if(scope===s&&reading===latest){s.problem=true;s.history=[];Marketplace.receive()}});
    });
   }
   if(!thread||!safe(item)||!safe(buyer))return;
   // A removed, sold or moderated listing immediately disables contact in an open chat.
-  watch(F.doc(db,collection+'/'+item),snap=>{
-   s.listing=snap.exists()?unpack(snap):null;s.checking=false;
+  watch(F.doc(db,(ride?'rides':collection)+'/'+sourceId),snap=>{
+   s.listing=snap.exists()?(ride?rideListing(unpack(snap)):unpack(snap)):null;s.checking=false;
   },err=>{
    s.listing=null;s.checking=false;
    if(err.code!=='permission-denied')s.problem=true;
   });
+ }
+ function rideListing(r){
+  return {ride:true,key:'ride-'+r.key,title:r.destination,sellerUid:r.host,status:r.status!=='Completed'&&r.departure>CampusTime.now()?'Available':'Closed'};
  }
  function currentSession(){
   if(!session||!live()||session.id!==data.active)throw Error('Account changed.');
@@ -96,12 +115,16 @@ const MarketDB=(()=>{
  }
  async function message(item,buyerUid,body){
   const {F,db,id}=currentSession();
-  const path=chats+'/'+item.key+'~'+buyerUid;
+  const itemId=item.ride?item.key.slice(5):item.key;
+  const path=(item.ride?'rideChats':chats)+'/'+itemId+'~'+buyerUid;
   const msg=F.doc(F.collection(db,path+'/messages'));
+  const prior=scope?.chats.find(c=>c.key===item.key+'~'+buyerUid);
+  // A new room has its own server timestamp, so reusing an ID cannot revive older messages.
+  const generation=prior?(prior.openedAt?{openedAt:prior.openedAt}:{}):{openedAt:F.serverTimestamp()};
   const batch=F.writeBatch(db);
-  // The participant list, last-message preview and private message are one atomic write.
-  batch.set(F.doc(db,path),{itemId:item.key,sellerUid:item.sellerUid,buyerUid,title:item.title,
-   latestId:msg.id,senderUid:id,lastText:body,createdAt:F.serverTimestamp()});
+  // The participant list and private message are one atomic write.
+  batch.set(F.doc(db,path),{...generation,itemId,sellerUid:item.sellerUid,buyerUid,title:item.title,
+   latestId:msg.id,senderUid:id,lastText:'',createdAt:F.serverTimestamp()});
   batch.set(msg,{senderUid:id,body,createdAt:F.serverTimestamp()});
   await batch.commit();
  }
@@ -115,13 +138,14 @@ const MarketDB=(()=>{
    }
   }
   await remove(await owned(collection,'sellerUid'));
-  // Deleting a parent alone would leave its private subcollection behind.
-  for(const field of ['sellerUid','buyerUid']){
-   for(const chat of await owned(chats,field)){
-    await remove((await F.getDocs(F.collection(db,chats+'/'+chat.id+'/messages'))).docs);
+// Delete current messages first. The scheduled job also sweeps expired orphan documents.
+  for(const group of [chats,'rideChats'])for(const field of ['sellerUid','buyerUid']){
+   for(const chat of await owned(group,field)){
+    const recent=cutoff(F,chat.data());
+    await remove((await F.getDocs(F.query(F.collection(db,group+'/'+chat.id+'/messages'),recent))).docs);
     await F.deleteDoc(chat.ref);
    }
   }
  }
- return {attach,start,stop,save,manage,message,erase,state:()=>scope};
+ return {rideListing,attach,start,stop,save,manage,message,erase,state:()=>scope};
 })();

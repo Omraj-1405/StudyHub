@@ -842,3 +842,10 @@ body.light[data-accent="3"]{--accent:#aa461a;--wash:#da6d2418}
  .activity-tabs button{font-size:11.5px}
  .activity-view .account-glyph{display:none}
 }
+
+/* Semester events and inline author actions */
+.event-detail{display:block;overflow-wrap:anywhere;white-space:pre-wrap;margin-top:.25rem;line-height:1.5}
+.event .grow{min-width:0;overflow-wrap:anywhere}
+.edit-pair{gap:2px;flex-shrink:0}
+.edit-pair button{min-width:32px;min-height:36px}
+@media(max-width:600px){.event{flex-wrap:wrap}.event .grow{flex-basis:100%}.post-head{flex-wrap:wrap}#feedback-card button{width:100%}}

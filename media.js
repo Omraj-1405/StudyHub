@@ -118,7 +118,7 @@ const types={camera:'Camera',microphone:'Microphone',notifications:'Notification
   try{
    const canvas=drawFrame(s,video,video.videoWidth,video.videoHeight);
    haltCamera();
-   state(s,'',canvas.toDataURL('image/jpeg',0.7));
+   state(s,'',uploadJPEG(canvas,s.target));
   }catch{haltCamera();state(s,'Unable to capture a frame. Try Flip Camera or choose a photo.')}
  }
  async function fallback(input){
@@ -129,7 +129,7 @@ const types={camera:'Camera',microphone:'Microphone',notifications:'Notification
    if(!file.type.startsWith('image/')||file.size>20000000)throw Error('Invalid photo');
    const image=await createImageBitmap(file);
    try{
-    if(session===s&&ticket===s.ticket)state(s,'',drawFrame(s,image,image.width,image.height).toDataURL('image/jpeg',0.7));
+    if(session===s&&ticket===s.ticket)state(s,'',uploadJPEG(drawFrame(s,image,image.width,image.height),s.target));
    }finally{image.close()}
   }catch{if(session===s&&ticket===s.ticket)state(s,'Choose a readable photo up to 20 MB.')}
   finally{input.value=''}

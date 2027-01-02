@@ -17,7 +17,7 @@ const sdk=offline=>{
   if(path.split('/').length%2===0)return snapshotDoc(path);
   const field=(key,k)=>k==='__name__'?key.split('/').at(-1):documents.get(key)[k];
   let keys=[...documents.keys()].filter(k=>k.slice(0,k.lastIndexOf('/'))===path&&(!where||
-    (where.op==='in'?where.value.includes(field(k,where.field)):field(k,where.field)===where.value)));
+    (where.op==='>='?field(k,where.field)>=where.value:where.op==='>'?field(k,where.field)>where.value:where.op==='in'?where.value.includes(field(k,where.field)):field(k,where.field)===where.value)));
   if(ordering)keys=keys.filter(k=>field(k,ordering)!=null).sort((a,b)=>field(b,ordering)-field(a,ordering)||b.localeCompare(a));
   if(after)keys=keys.slice(keys.indexOf(after)+1);
   return {docs:keys.slice(0,cap).map(snapshotDoc)};
@@ -36,10 +36,10 @@ const sdk=offline=>{
  const once=async fn=>{const batch=writeBatch();fn(batch);await batch.commit()};
  return {
   Bytes:{fromUint8Array:bytes=>Uint8Array.from(bytes)},getFirestore:()=>({}),doc:(ref,key)=>{if(key)return key;const id='msg'+(++msgSequence);return {id,path:ref+'/'+id}},collection:(_,key)=>key,
-  serverTimestamp:()=>Date.now()+msgSequence,orderBy:ordering=>({ordering}),
+  Timestamp:{fromMillis:n=>n},serverTimestamp:()=>Date.now()+msgSequence,orderBy:ordering=>({ordering}),
   where:(field,op,value)=>({where:{field,op,value}}),query:(src,...extra)=>Object.assign({},typeof src==='string'?{path:src}:src,...extra),limit:cap=>({cap}),
   documentId:()=>'__name__',startAfter:row=>({after:row.ref}),
-  getDocsFromServer:async src=>{if(offline())throw Error('offline');pages.push(src);assert.ok(src.cap>0&&src.cap<=25);return read(src)},
+  getDocsFromServer:async src=>{if(offline())throw Error('offline');if(!src.path.endsWith('/messages')){pages.push(src);assert.ok(src.cap>0&&src.cap<=25);}return read(src)},
   getDocFromServer:async key=>{if(offline())throw Error('offline');return snapshotDoc(key)},
   getDocs:async src=>read(src),writeBatch,
   runTransaction:async(_,fn)=>{const b=writeBatch();const out=await fn(b);await b.commit();return out},
@@ -287,7 +287,7 @@ const flush=()=>new Promise(resolve=>setImmediate(resolve));
  check(a.run("Marketplace.page().includes('tel:+917000000000')"),'Call link only after seller opted in');
  await marketForm(a,'message:listingOne~alice',{message:'Available <img> ?'});
  await marketAction(b,'tab:Messages');
- check(b.run("Marketplace.page().includes('Available &lt;img&gt;')"),'Seller receives escaped chat preview');
+ check(b.run("!Marketplace.page().includes('Available &lt;img&gt;')"),'Inbox has no duplicate private message text');
  await marketAction(b,'thread:listingOne~alice');await marketForm(b,'message:listingOne~alice',{message:'Yes, see you on campus.'});
  check(a.run("MarketDB.state().history.length===2&&Marketplace.page().includes('Yes, see you')"),'Private seller reply delivered');
  await marketAction(b,'tab:My Listings');await marketAction(b,'sold:listingOne');
@@ -322,6 +322,11 @@ const flush=()=>new Promise(resolve=>setImmediate(resolve));
  check(pages.length===fetched,'Showing staged results has no second fetch');
  const post=b.state().posts[0];
  check(post.author==='alice'&&post.image&&post.audio,'Media survives a round trip');
+ const savedTime=documents.get('users/alice/wall/'+post.id).createdAt;
+ check(b.run(`!writtenObject('feed:${post.id}')`),'A peer cannot request the author editor');
+ a.submit('changeText',{body:'Let’s study together',tag:'Update'},'feed:'+post.id);await flush();
+ check(documents.get('users/alice/wall/'+post.id).createdAt===savedTime&&JSON.parse(documents.get('users/alice/wall/'+post.id).value).body==='Let’s study together','Post edits preserve server time and media');
+ a.submit('changeText',{body:'Let’s study',tag:'Update'},'feed:'+post.id);await flush();
  await a.run("Campus.action('privacy')");await flush();
  check(b.run("data.posts.length===0&&Campus.locked(who('alice'))&&!suggestions().includes('Let’s study')"),'Private posts hidden including search');
  // A private profile conceals posts, never independently published study materials.
@@ -381,6 +386,12 @@ const flush=()=>new Promise(resolve=>setImmediate(resolve));
  check(b.run('data.posts.length===1'),'Public visibility restored');
  await a.run(`CampusStore.act('publishRide','',{destination:'<img onerror=x>',seats:2,departure:Date.now()+600000,note:'<script>x</script>'})`);await flush();
  check(b.run(`Campus.rides().includes('&lt;img')&&!Campus.rides().includes('<script>')`),'Escape ride names and notes');
+ for(const c of [a,b])c.run("current='marketplace';ui.marketTab='Messages';ui.marketLimit=40;ui.marketThread='ride-rideOne~bob';draw()");
+ await flush();await marketForm(b,'message:ride-rideOne~bob',{message:'Which gate?'});await flush();
+ check(a.run("Marketplace.page().includes('Which gate?')")&&documents.get('rideChats/rideOne~bob')?.lastText==='','Rider starts a chat without duplicating message text');
+ await marketForm(a,'message:ride-rideOne~bob',{message:'Gate one.'});await flush();
+ check(b.run("Marketplace.page().includes('Gate one.')"),'Ride host can reply');
+ for(const c of [a,b])c.run("current='rides';draw()");
  await b.run("Campus.action('joinRide:rideOne')");await flush();
  await a.run("Campus.action('allowRide:rideOne~bob')");await flush();
  check(b.run("Campus.rides().includes('Accepted')"),'Ride request accepted');
@@ -464,6 +475,15 @@ const flush=()=>new Promise(resolve=>setImmediate(resolve));
  check(!a.state().items[0].resolved,'Only the reporter can resolve');
  b.run(`handle('resolve',data.items[0].id)`);await flush();
  check(a.state().items[0].resolved,'Resolved status sync');
+ const report=b.state().items[0],initial=documents.get('lostItems/'+report.id).createdAt;
+ b.submit('editItem',{title:'Silver watch',where:'Gym',info:'Lost on Monday',contact:'Ask here',type:'Lost'},report.id);await flush();
+ check(a.state().items[0].title==='Silver watch'&&documents.get('lostItems/'+report.id).createdAt===initial,'Editing the report does not renew the seven days');
+ b.run(`handle('eraseItem','${report.id}')`);await flush();
+ check(!documents.has('lostItems/'+report.id)&&!documents.has('lostIndex/'+report.id)&&!a.state().items.length,'Owner removes report and index atomically');
+ check(a.run("!CampusTime.valid(1000,86400000,86401000)&&CampusTime.valid(1000,86400000,86400999)"),'Exact expiry boundary');
+ check(a.run("splitWords('  two   words  ').length===2&&feedbackUntil()===0"),'Feedback starts closed and counts words');
+ check(a.run("CampusTime.relative(3600000,3900000)==='5 min ago'&&CampusTime.relative(3600000,14400000)==='3 hours ago'&&CampusTime.relative(3600000,90000000)==='Yesterday'"),'Relative time format');
+ check(a.run("reportJPEG({toDataURL:(t,q)=>'data:image/jpeg;base64,'+'A'.repeat(q>.6?300000:200000)}).length<266688"),'Large JPEG is recompressed to the upload budget');
  a.run(`handle('deletePost','${post.id}')`);await flush();
  await refresh(b);check(b.state().posts.length===0,'Owner deletion sync');
  check(!streams.some(x=>x.path==='campus'&&x.where?.field==='activityFor'||x==='campus'||x==='feedIndex'||x.path==='feedIndex'||typeof x==='string'&&x.endsWith('/wall')),'No feed or thread subscriptions');

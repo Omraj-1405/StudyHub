@@ -1,8 +1,8 @@
 'use strict';
 // Keep Firebase Auth's existing app, credential and persistence. No bucket or admin SDK.
 const CampusStore=(()=>{
- let F,db,loading,active;
- const collections=['subjects','messMenu','foodContacts','rides'];
+ let F,db,loading,active,firebaseApp;
+ const collections=['subjects','messMenu','foodContacts','rides','collegeEvents','feedbackWindows'];
  const valid=id=>typeof id==='string'&&/^[\w-]{1,150}$/.test(id)&&!Object.hasOwn(Object.prototype,id);
  const doc=path=>F.doc(db,path),col=path=>F.collection(db,path);
  const all=async path=>(await F.getDocs(typeof path==='string'?col(path):path)).docs;
@@ -14,7 +14,7 @@ const CampusStore=(()=>{
  const phoneField=()=>field('Mobile number · India (+91)','mobile','','required inputmode="numeric" type="tel" autocomplete="tel-national" maxlength="10" minlength="10" pattern="[6-9][0-9]{9}" placeholder="10 digits, no country code"');
  async function init(client){
   if(!loading)loading=import('https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js').then(api=>{
-   F=api;db=F.getFirestore(client);
+   F=api;db=F.getFirestore(client);firebaseApp=client;
   }).catch(e=>{loading=null;throw e});
   await loading;
  }
@@ -96,7 +96,7 @@ const CampusStore=(()=>{
    tx.update(ref,{name:u.name,username:next,avatarDataUrl:u.photo||''});
   });
  }
- function writeRecord(batch,id,kind,key,value){
+ function writeRecord(batch,id,kind,key,value,prior){
   if(kind==='profile'){
    const u=json(value);
    batch.set(wall(id,'about'),{value:JSON.stringify({...u,photo:''})});
@@ -105,14 +105,27 @@ const CampusStore=(()=>{
   }
   if(kind==='posts'){
    if(value===null)batch.delete(wall(id,key));
-   else batch.set(wall(id,key),{value});
-   TimelineStore.pointer(F,db,batch,id,key,value);
+   else if(prior)batch.update(wall(id,key),{value});
+   else batch.set(wall(id,key),{value,createdAt:F.serverTimestamp()});
+   if(!prior||value===null)TimelineStore.pointer(F,db,batch,id,key,value);
+   return;
+  }
+if(kind==='items'&&!active?.records.some(r=>r.kind==='items'&&r.id===key&&r.uid===id)){
+   // The small index lets devices watch changes without downloading expired photos.
+   const ref=doc('lostItems/'+key),pointer=doc('lostIndex/'+key);
+   if(value===null){batch.delete(ref);batch.delete(pointer);return}
+   const {time,...fields}=json(value);
+   const body={...fields,uid:id,updatedAt:F.serverTimestamp()};
+   if(prior)batch.update(ref,body);
+   else batch.set(ref,{...body,createdAt:F.serverTimestamp()});
+   batch.set(pointer,{uid:id,changedAt:F.serverTimestamp()});
    return;
   }
   if(kind==='poll')key='vote';
   const ref=doc('campus/'+id+'~'+kind+'~'+key);
   if(value===null)batch.delete(ref);
-  else batch.set(ref,{uid:id,kind,id:key,value,...TimelineStore.fields(kind,key,value)});
+  else if(prior&&['comments','threads','replies'].includes(kind))batch.update(ref,{value});
+  else batch.set(ref,{uid:id,kind,id:key,value,...TimelineStore.fields(kind,key,value),...(['comments','threads','replies','notes'].includes(kind)?{createdAt:F.serverTimestamp()}:{})});
  }
  async function prepare(user,legacy){
   const id=user.uid;
@@ -123,6 +136,7 @@ const CampusStore=(()=>{
    try{await importCSE()}catch{toast('Showing the local CSE curriculum. Reopen StudyHub online to retry the catalogue update.')}
   }
   if(!details)return false;
+  try{await CampusTime.sync(F,db,id)}catch{toast('Server time is unavailable. Reconnect to load expiring content.')}
   // Backfill only the signed-in user's verified email. Failed contact sync must not block a returning session.
   if(user.emailVerified && user.email && details.email!==user.email){
    try{await F.updateDoc(doc('accountDetails/'+id),{email:user.email})}
@@ -151,7 +165,7 @@ const CampusStore=(()=>{
  function listen(w,emit,failed){
   MarketDB.attach(F,db,w);
   const id=w.user.uid;
-  const state=active={id,users:new Map(),walls:new Map(),stops:new Map(),records:[],friends:[],requests:[],ready:new Set(),data:{}};
+  const state=active={id,users:new Map(),walls:new Map(),stops:new Map(),records:[],lost:new Map(),versions:new Map(),friends:[],requests:[],ready:new Set(),data:{}};
   state.activity=ActivityStore.attach(F,db,state,()=>active===state);
   state.timeline=TimelineStore.attach(F,db,state,()=>active===state,rebuild);
   const values=docs=>docs.filter(d=>/^[\w~-]{1,325}$/.test(d.id)).map(d=>({...d.data(),key:d.id}));
@@ -210,8 +224,14 @@ const CampusStore=(()=>{
     if(!r||!valid(rec.id))continue;
     if(rec.kind==='poll')r.poll=rec.value;
     else if(['threads','items','notes','comments','replies','reactions'].includes(rec.kind)){
-     r[rec.kind]??=Object.create(null);r[rec.kind][rec.id]=rec.value;
+     r[rec.kind]??=Object.create(null);r[rec.kind][rec.id]=CampusTime.value(rec);
     }
+   }
+if(CampusTime.synced())for(const [key,d] of state.lost){
+    const r=community[d.uid];
+    if(!r||!CampusTime.valid(d.createdAt,7*CampusTime.day))continue;
+    r.items??=Object.create(null);
+    r.items[key]=JSON.stringify({...d,time:CampusTime.ms(d.createdAt)});
    }
    state.timeline.addTo(community);
    community[id].friends=friendIds.filter(x=>community[x]);
@@ -229,10 +249,42 @@ const CampusStore=(()=>{
   document.addEventListener('visibilitychange',initial);
   w.listeners.push(()=>document.removeEventListener?.('visibilitychange',initial));
   state.refresh=rebuild;
+  let asleep=false;
+  const recover=()=>{
+   if(document.visibilityState==='hidden'){asleep=true;return}
+   if(active!==state||!asleep&&CampusTime.synced())return;
+   asleep=false;
+   CampusTime.sync(F,db,id).then(()=>{if(active===state){state.loadReports(state.reportIndex||[]);rebuild();refreshExpiry()}}).catch(()=>{});
+  };
+  document.addEventListener('visibilitychange',recover);window.addEventListener('online',recover);
+  w.listeners.push(()=>{document.removeEventListener?.('visibilitychange',recover);window.removeEventListener?.('online',recover)});
   subscribe(col('users'),'users',items=>{state.users=new Map(items.map(u=>[u.key,u]))});
   // Leave the Vault, polls and lost items live, without streaming feed/discussion activity.
   subscribe(F.query(col('campus'),F.where('kind','in',['notes','items','poll'])),'campus',items=>{state.records=items});
   subscribe(by('campus','noteVote',true),'noteVotes',items=>{state.noteVotes=items});
+state.loadReports=rows=>{
+   state.reportIndex=rows;
+   const ids=new Set(rows.map(r=>r.key));
+   for(const k of state.versions.keys())if(!ids.has(k)){state.versions.delete(k);state.lost.delete(k)}
+   if(!CampusTime.synced())return;
+   for(const {key,changedAt} of rows){
+    const v=CampusTime.ms(changedAt);
+    if(!valid(key)||!v||state.versions.get(key)===v||!CampusTime.valid(v,7*CampusTime.day))continue;
+    state.versions.set(key,v);
+    get('lostItems/'+key).then(d=>{
+     if(active!==state||state.versions.get(key)!==v)return;
+     if(d&&CampusTime.valid(d.createdAt,7*CampusTime.day))state.lost.set(key,d);
+     else state.lost.delete(key);
+     rebuild();
+    }).catch(err=>{
+     if(state.versions.get(key)!==v)return;
+     state.lost.delete(key);
+     if(err.code!=='permission-denied')state.versions.delete(key);
+     rebuild();
+    });
+   }
+  };
+  subscribe(col('lostIndex'),'lostIndex',state.loadReports);
   both('friendships','from','to','friends');
   both('rideRequests','host','student','requests');
   for(const name of collections)subscribe(col(name),name,items=>state.data[name]=items);
@@ -246,7 +298,7 @@ const CampusStore=(()=>{
    if(owner!==id)throw Error('Account changed.');
    if(group==='private')own[path]=value;
    else{
-    writeRecord(batch,id,kind,key,value);
+    writeRecord(batch,id,kind,key,value,prior[path]);
     target.activity.index(batch,kind,key,value,prior[path]);
     changes.push({kind,id:key,value});dirty=true;
    }
@@ -265,7 +317,8 @@ const CampusStore=(()=>{
   if(type==='request')return F.setDoc(doc('friendships/'+id+'~'+key),{from:id,to:key,status:'pending'});
   if(type==='accept')return F.updateDoc(doc('friendships/'+key),{status:'accepted'});
   if(type==='remove')return F.deleteDoc(doc('friendships/'+key));
-  if(type==='publishRide')return F.addDoc(col('rides'),{...body,host:id,status:'Open'});
+  if(type==='publishRide')return F.addDoc(col('rides'),{...body,host:id,status:'Open',createdAt:F.serverTimestamp()});
+  if(type==='feedback')return F.addDoc(col('feedback'),{uid:id,name:active.users.get(id).name,body,createdAt:F.serverTimestamp()});
   if(type==='rideStatus')return F.updateDoc(doc('rides/'+key),{status:body});
   if(type==='joinRide')return F.setDoc(doc('rideRequests/'+key+'~'+id),{ride:key,host:body,student:id,state:'Pending'});
   if(type==='allowRide')return F.updateDoc(doc('rideRequests/'+key),{state:'Accepted'});
@@ -325,9 +378,12 @@ const CampusStore=(()=>{
   const info=await get('accountDetails/'+id);
   if(!info)throw Error('Missing phone record.');
   await MarketDB.erase(F,db,id);
+  for(const item of await all(by('lostIndex','uid',id))){
+   const b=F.writeBatch(db);b.delete(doc('lostItems/'+item.id));b.delete(item.ref);await b.commit();
+  }
   await TimelineStore.erase(F,db,id);
   await ActivityStore.erase(F,db,id);
-  const refs=await Promise.all([all('users/'+id+'/wall'),...['campus uid','friendships from','friendships to','rides host','rideRequests host','rideRequests student'].map(s=>{
+  const refs=await Promise.all([all('users/'+id+'/wall'),...['campus uid','reminderDevices uid','friendships from','friendships to','rides host','rideRequests host','rideRequests student'].map(s=>{
    const [name,field]=s.split(' ');return all(by(name,field,id));
   })]);
   const records=[];
@@ -341,10 +397,37 @@ const CampusStore=(()=>{
    const b=F.writeBatch(db);records.slice(i,i+100).forEach(r=>b.delete(r.ref));await b.commit();
   }
   const b=F.writeBatch(db);
+  b.delete(doc('timeChecks/'+id));
   const username=(await get('users/'+id))?.username;
   if(username)b.delete(doc('usernames/'+username));
   b.delete(doc('phoneIndex/'+info.phone));b.delete(doc('accountDetails/'+id));b.delete(doc('users/'+id));
   await b.commit();
  }
- return {init,updateIdentity,checkNumber,phoneField,enrol,prepare,listen,save,act,erase,publishAttachment,readAttachment,removeNote,state:()=>active,duplicate,number};
+const prefKey=id=>'studyhub.reminder.'+id;
+ function subscribed(){
+  try{return active?Number(localStorage.getItem(prefKey(active.id)))||0:0}catch{return 0}
+ }
+ async function reminders(semester){
+  const state=active;
+  if(!state)throw Error('Sign in to manage reminders.');
+  const id=state.id;
+  const M=await import('https://www.gstatic.com/firebasejs/13.5.1/firebase-messaging.js');
+  if(!await M.isSupported()||!navigator.serviceWorker?.controller)throw Error('Open the installed app or reload over HTTPS to use reminders.');
+  const reg=await navigator.serviceWorker.ready,msg=M.getMessaging(firebaseApp);
+  const deviceKey='studyhub.device.'+id;
+  const device=localStorage.getItem(deviceKey)||crypto.randomUUID();
+  const ref=doc('reminderDevices/'+id+'~'+device);
+  localStorage.setItem(deviceKey,device);
+  if(!semester){
+   await F.deleteDoc(ref);
+   localStorage.removeItem(prefKey(id));
+   await M.deleteToken(msg).catch(()=>{});
+   return;
+  }
+  const token=await M.getToken(msg,{vapidKey:'BHFM-NFt-rHdxYK7O74ZbTHDe7obuSdNyjmxs8t6n1047X4n09ieLfD2zpiovE9j8gyS4N4lUeUm2w3RSPiocYs',serviceWorkerRegistration:reg});
+  if(active!==state||!token)throw Error('Device registration failed.');
+  await F.setDoc(ref,{uid:id,token,semester,updatedAt:F.serverTimestamp()});
+  localStorage.setItem(prefKey(id),String(semester));
+ }
+ return {subscribed,reminders,init,updateIdentity,checkNumber,phoneField,enrol,prepare,listen,save,act,erase,publishAttachment,readAttachment,removeNote,state:()=>active,duplicate,number};
 })();

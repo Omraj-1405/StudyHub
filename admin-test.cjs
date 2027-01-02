@@ -30,7 +30,7 @@ const api={
  doc:(_,...parts)=>parts.join('/'),collection:(_,k)=>k,collectionGroup:(_,k)=>k,where:()=>{},query:k=>k,
  onSnapshot:(ref,opts,fn,err)=>{watchers.set(ref,{fn,err});return ()=>watchers.delete(ref)}
 };
-const ctx={URL,TextEncoder,document:{querySelector:node,querySelectorAll:()=>[]},navigator:{onLine:true},window:{addEventListener(){}},authSDK:{signOut:async()=>{signouts++;auth.currentUser=null}},userAuth:auth,api,console};
+const ctx={URL,TextEncoder,clearTimeout,setTimeout,document:{querySelector:node,querySelectorAll:()=>[]},navigator:{onLine:true},window:{addEventListener(){}},authSDK:{signOut:async()=>{signouts++;auth.currentUser=null}},userAuth:auth,api,console};
 const run=vm.runInContext.bind(vm);vm.createContext(ctx);
 const exec=s=>run(s,ctx);
 exec(script.replace('void start();','A=authSDK;auth=userAuth;F=api;db={};'));
@@ -65,6 +65,12 @@ ok(exec("courses({names:['Lab'],courses:[{name:'Lab',code:'CS',slot:'stable',poo
 assert.throws(()=>exec("subjectDoc({},[{name:'Maths'},{name:'maths'}])"),/already/);checks++;
 assert.throws(()=>exec("SharedLinks.normalise('https://example.xxx')"),/blocked/);checks++;
 ok(exec("SharedLinks.normalise('example.org/notes')")==='https://example.org/notes','Safe notes URL');
+ok(exec("permittedPages('owner').includes('feedback')&&!permittedPages('editor').includes('events')"),'Owner-only calendar and feedback');
+ok(exec("eventFields({title:'Lab',semester:'4',time:'08:00',date:'2027-01-02'}).semester===4"),'Parse a semester event');
+assert.throws(()=>exec("eventFields({title:'Lab',semester:'4',time:'08:00',date:'2027-02-29'})"),/real/);checks++;
+ok(exec(`csvRows('semester,date,time,title,description\\n2,2027-02-14,09:30,"Lab, part 2",Main block')[0].title==='Lab, part 2'`),'Quoted commas in CSV import');
+ok(exec("feedbackView().includes('Open for 3 days')"),'Closed unless explicitly opened');
+ok(exec("data.feedback.set('test',{id:'test',d:{name:'Student',body:'<script>',createdAt:CampusTime.now()-2*CampusTime.day}});!feedbackView().includes('Student')"),'Hide expired feedback');
 async function checkConcurrentEdit(){
  let updates=0;
  api.runTransaction=async(_,callback)=>callback({get:async()=>({data:()=>({name:'Updated'})}),set:()=>updates++});

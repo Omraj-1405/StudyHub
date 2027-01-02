@@ -7,7 +7,7 @@ const Marketplace=(()=>{
  const creator=()=>live()&&me()?.isCreator===true;
  const choices=()=>['Browse','My Listings','Messages',...(creator()?['Review']:[])];
  const price=n=>'₹'+Number(n).toLocaleString('en-IN');
- const date=t=>fmt(t,{day:'numeric',month:'short',year:'numeric'});
+ const date=t=>timeLabel(t);
  const button=(k,label,cls='secondary',extra='')=>btn('market',k,label,cls,'',extra);
  const name=id=>who(id)?.name||'Former student';
  const validImage=url=>typeof url==='string'&&url.length<=120000&&/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(url);
@@ -29,7 +29,7 @@ const Marketplace=(()=>{
   data.marketChats??=[];
   const chats=data.marketChats.filter(c=>mine(c.buyerUid)||mine(c.sellerUid));
   const selected=chats.find(c=>c.key===ui.marketThread),[item,buyer]=ui.marketThread.split('~');
-  const listing=data.marketItems.find(x=>x.key===item&&canSee(x)&&(mine(x.sellerUid)||mine(buyer)));
+  const listing=item.startsWith('ride-')?Campus.ridesList().filter(r=>'ride-'+r.key===item).map(MarketDB.rideListing)[0]:data.marketItems.find(x=>x.key===item&&canSee(x)&&(mine(x.sellerUid)||mine(buyer)));
   return {items:data.marketItems.filter(canSee),chats,listing,history:selected?.messages||[]};
  }
  const state=()=>live()?MarketDB.state()||{items:[],chats:[],history:[],pending:true}:demo();
@@ -113,9 +113,9 @@ const Marketplace=(()=>{
   const s=state();
   if(s.problem)return retry();
   if(s.pending)return blank('Loading messages…');
-  const threads=s.chats.slice().sort((a,b)=>b.createdAt-a.createdAt);
-  return threads.map(c=>button('thread:'+c.key,`<span class="between"><strong>${esc(name(other(c)))}</strong><small>${relative(c.createdAt)}</small></span>
-   <b>${esc(c.title)}</b><span class="muted">${mine(c.senderUid)?'You · ':''}${esc(c.lastText)}</span>`,c.key===ui.marketThread?'selected':'')).join('')||
+  const threads=s.chats.filter(c=>CampusTime.valid(c.createdAt,CampusTime.day)).sort((a,b)=>b.createdAt-a.createdAt);
+  return threads.map(c=>button('thread:'+c.key,`<span class="between"><strong>${esc(name(other(c)))}</strong><small>${timeLabel(c.createdAt)}</small></span>
+   <b>${esc(c.title)}</b><span class="muted">${c.key.startsWith('ride-')?'Auto travel':'Buy &amp; Sell'} · Open chat</span>`,c.key===ui.marketThread?'selected':'')).join('')||
    `<small>${ui.marketThread?'Your first message will start a conversation.':'Use Contact Seller on an available item to start a conversation.'}</small>`;
  }
  function chatState(){
@@ -132,14 +132,14 @@ const Marketplace=(()=>{
   if(!ready)return `<h3>${esc(chat?.title||'Listing unavailable')}</h3><small>This listing is no longer active. Messages are read-only.</small>`;
   const peer=name(chat?other(chat):item.sellerUid);
   const call=!mine(item.sellerUid)&&/^[6-9]\d{9}$/.test(item.phone)?`<a class="secondary" href="tel:+91${item.phone}">${icon('phone',17)}Call +91 ${item.phone}</a>`:'';
-  return `<div class="between wrap"><div class="stack tight"><h3>${esc(item.title)} · ${price(item.price)}</h3>
-    <small>${mine(item.sellerUid)?'Buyer':'Seller'} · ${esc(peer)}</small></div>${call}</div>`;
+  return `<div class="between wrap"><div class="stack tight"><h3>${esc(item.title)} · ${item.ride?'Auto travel':price(item.price)}</h3>
+    <small>${item.ride?(mine(item.sellerUid)?'Rider':'Host'):(mine(item.sellerUid)?'Buyer':'Seller')} · ${esc(peer)}</small></div>${call}</div>`;
  }
  function historyView(){
-  const {history,more}=state();
+  const {more}=state(),history=state().history.filter(m=>CampusTime.valid(m.createdAt,CampusTime.day));
   return (more?button('older','Load earlier messages','text-btn'):'')+
     (history.length?history.map(m=>`<div class="market-bubble ${mine(m.senderUid)?'out':''}"><p>${SharedLinks.richText(m.body,nl)}</p>
-      <small>${mine(m.senderUid)?'You':esc(name(m.senderUid))} · ${date(m.createdAt)} · ${new Date(m.createdAt).toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit'})}</small></div>`).join(''):'<small>Arrange a campus pickup in a public place. Inspect the item before paying.</small>');
+      <small>${mine(m.senderUid)?'You':esc(name(m.senderUid))} · ${date(m.createdAt)} · ${new Date(m.createdAt).toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit'})}</small></div>`).join(''):'<small>Only you and the other participant can open this chat in StudyHub. Meet in a public place.</small>');
  }
  function conversation(){
   const thread=ui.marketThread;
@@ -149,9 +149,9 @@ const Marketplace=(()=>{
   return `<div class="market-chat ${thread?'chat-open':''}">
    <section class="panel block stack market-inbox">${heading('Messages',icon('comment'))}<div id="market-inbox">${inbox()}</div></section>
    ${thread?`<section class="panel block stack market-room">
-     <div class="between">${button('tab:Messages',icon('prev',15)+'Inbox','text-btn')}<small>${live()?'Buyer and seller only':'Local demo chat'}</small></div>
+     <div class="between">${button('tab:Messages',icon('prev',15)+'Inbox','text-btn')}<small>${live()?'Private · messages expire after 24 hours':'Local demo chat'}</small></div>
      <div id="market-peer">${chatHeader()}</div><div id="market-log" role="log" aria-label="Conversation">${historyView()}</div>${send}</section>`:
-    '<div class="panel block empty market-intro">'+icon('comment',32)+'<strong>Marketplace messages</strong>Choose a conversation to read and reply.</div>'}
+    '<div class="panel block empty market-intro">'+icon('comment',32)+'<strong>Campus messages</strong>Choose a conversation to read and reply.</div>'}
    </div>`;
  }
  function receive(){
@@ -160,7 +160,7 @@ const Marketplace=(()=>{
    const list=$('#results');if(list)list.innerHTML=results();
    return;
   }
-  const list=$('#market-inbox');if(list)list.innerHTML=inbox();
+  refreshExpiry();const list=$('#market-inbox');if(list)list.innerHTML=inbox();
   const log=$('#market-log'),send=$('#market-send'),peer=$('#market-peer');
   if(!log||!send||!peer)return;
   peer.innerHTML=chatHeader();send.hidden=!chatState().ready;
@@ -186,8 +186,8 @@ const Marketplace=(()=>{
    if(!mine(buyerUid))throw Error('Only buyers can start a chat.');
    chat={key,itemId:x.key,sellerUid:x.sellerUid,buyerUid,messages:[]};data.marketChats.push(chat);
   }
-  const createdAt=Date.now(),senderUid=data.active;
-  Object.assign(chat,{senderUid,title:x.title,createdAt,lastText:body});
+  const createdAt=CampusTime.now(),senderUid=data.active;
+  Object.assign(chat,{senderUid,title:x.title,createdAt,lastText:''});
   chat.messages.push({senderUid,body,createdAt});
  }
  function photoField(image){
@@ -238,6 +238,10 @@ const Marketplace=(()=>{
  const unavailable=()=>toast('This listing is unavailable or you don’t have permission to change it.');
  function action(id,el){
   const [op,key]=id.split(':');
+  if(op==='auto'){
+   Object.assign(ui,{marketTab:'Messages',marketThread:key?'ride-'+key+'~'+data.active:'',marketLimit:40});
+   return nav('marketplace');
+  }
   if(op==='retry'){MarketDB.stop();return draw()}
   if(op==='tab')return selectTab(key);
   if(op==='filter'||op==='clear'){

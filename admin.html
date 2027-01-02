@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#0b0e15">
 <meta name="robots" content="noindex,nofollow,noarchive">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-WkFXNfoGyQ2mmDG50NTcN+CDp1DuvHTzhLN3dMnx+DQ=' https://www.gstatic.com/firebasejs/; style-src 'unsafe-inline'; img-src data:; media-src data:; connect-src https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://firestore.googleapis.com https://www.googleapis.com; frame-src https://studyhub-campus-os.firebaseapp.com; object-src 'none'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-bnpvDiggUUKklYr2LKoPIvZFwDVjN54Q1+JM1apn6FM=' https://www.gstatic.com/firebasejs/; style-src 'unsafe-inline'; img-src data:; media-src data:; connect-src https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://firestore.googleapis.com https://www.googleapis.com; frame-src https://studyhub-campus-os.firebaseapp.com; object-src 'none'; form-action 'none'; base-uri 'none'">
 <title>StudyHub Admin &amp; Control Panel · JUET Guna</title>
 <style>
 :root{color-scheme:dark;--paper:#0b0e15;--glass:rgba(26,31,45,.84);--line:#ffffff17;--faint:#ffffff09;--muted:#a3adc4;--ink:#f4f6fd;--blue:#88b5ff;--good:#59e2bf;--red:#ff97a6;--shadow:0 16px 60px #01040b2b;--r:20px}
@@ -37,6 +37,11 @@ dialog{max-height:88dvh;overflow:auto;padding:23px;width:min(505px,calc(100vw - 
 .brand:hover{text-decoration:none}.login-body .tight{gap:7px}
 @media(max-width:700px){aside .btn{display:none}nav{width:100%;gap:2px}nav button{flex:1;flex-direction:column;justify-content:center;padding:9px 0;gap:6px;font-size:clamp(10px,2.85vw,12px);min-width:0;letter-spacing:-.02em}nav button:last-child{flex-grow:1.12}#dayEditor .tabs{gap:0;padding:3px}#dayEditor .tabs button{flex:1;min-width:0;font-size:12px;padding:9px 1px;min-height:37px}.tabs{scrollbar-width:none}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+ .upload{display:grid;gap:6px;max-width:min(290px,100%)}
+ .upload input{max-width:100%}input[type=checkbox]{width:18px;height:18px;min-height:0;accent-color:var(--accent)}
+ .tabs.box{max-width:100%;overflow-x:auto;flex-wrap:wrap}
+ .description,li{overflow-wrap:anywhere}
+ @media(max-width:640px){.actions{flex-wrap:wrap;justify-content:flex-start}#view .between{flex-wrap:wrap}#view article .grow{min-width:0}}
 </style>
 </head>
 <body>
@@ -247,7 +252,7 @@ const config={
   apiKey:'AIzaSyDGNEWyjGBGFcyE6f_RtniOrujYF44zraA',
   authDomain:'studyhub-campus-os.firebaseapp.com',
   databaseURL:'https://studyhub-campus-os-default-rtdb.asia-southeast1.firebasedatabase.app',
-  projectId:'studyhub-campus-os',appId:'1:617769649902:web:537c672c46bdd3d8d595ff'
+  projectId:'studyhub-campus-os',messagingSenderId:'617769649902',appId:'1:617769649902:web:537c672c46bdd3d8d595ff'
  };
 const paths={
  marketplace:'M4 8h16l1 13H3L4 8zm4 2V6a4 4 0 0 1 8 0v4',
@@ -322,7 +327,8 @@ const SharedLinks=(()=>{
   return url.href;
  }
 
- return {normalise};
+ function check(value){for(const s of String(value).match(/https?:\/\/[^\s]+/gi)||[])normalise(s)}
+ return {normalise,check};
 })();
 const $=(sel,el=document)=>el.querySelector(sel);
 const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -336,12 +342,46 @@ const branches=['CSE','CSE-AI','ECE','ME','CE','CHE'];
 const kinds=['Theory','Lab','Project','Elective','Audit','Value added','Qualifying','Subject'];
 const nonCredit=k=>['Audit','Value added','Qualifying'].includes(k);
 const collections=['users','wall','marketplaceItems','rides','subjects','messMenu','foodContacts','notes'];
+// Anchor the clock to a committed Firebase timestamp. Monotonic ticks ignore edits to the phone's date.
+const CampusTime=(()=>{
+ const day=86400000,offset=19800000;
+ let epoch=0,anchor=0;
+ const tick=()=>globalThis.performance?.now?.()??Date.now();
+ const ms=v=>Number(v?.toMillis?.()??v)||0;
+ const now=()=>epoch?epoch+Math.max(0,Math.floor(tick()-anchor)):Date.now();
+ const date=t=>new Date(t+offset).toISOString().slice(0,10);
+ const short=t=>new Date(t).toLocaleDateString('en-GB',{day:'numeric',month:'short',timeZone:'Asia/Kolkata'});
+ function relative(t,at=now()){
+  const delta=Math.max(0,at-ms(t)),mins=Math.floor(delta/60000),hours=Math.floor(mins/60);
+  if(mins<1)return 'Just now';
+  if(hours<1)return mins+' min ago';
+  if(hours<24)return hours+' hour'+(hours===1?'':'s')+' ago';
+  return date(at-day)===date(ms(t))?'Yesterday':short(ms(t));
+ }
+ function valid(t,lifetime,at=now()){return ms(t)>0&&ms(t)+lifetime>at}
+ function synced(){return !!epoch}
+ async function sync(F,db,id){
+  const ref=F.doc(db,'timeChecks/'+id);
+  const start=tick();
+  await F.setDoc(ref,{at:F.serverTimestamp()});
+  const mid=tick(),row=await F.getDocFromServer(ref);
+  const t=ms(row.data()?.at);
+  if(t){epoch=t;anchor=(start+mid)/2}
+ }
+ function value(d){
+  if(!d?.createdAt||typeof d.value!=='string')return d?.value;
+  try{return JSON.stringify({...JSON.parse(d.value),time:ms(d.createdAt)})}catch{return d.value}
+ }
+ return {day,date,ms,now,sync,synced,valid,relative,value};
+})();
 const pages={
  overview:['dashboard','Overview','Campus activity and estimated Firestore storage.'],
  menu:['mess','Annapurna','Plan the weekly mess menu and manage nearby food contacts.'],
  subjects:['book','Subjects','Update the courses and materials students see for their semester.'],
  users:['friends','Users','Completed StudyHub profiles. Contact details are visible here only to the owner.'],
- moderation:['shield','Moderation','Review marketplace listings and Campus Feed posts, including private posts.']
+ events:['calendar','College calendar','Publish semester events and update student calendars live.'],
+ feedback:['feed','Feedback','Open monthly feedback and review private submissions.'],
+ moderation:['shield','Moderation','Moderate student content. Private conversations are excluded.']
 };
 const meterLimit=1024*1024*1024;
 const num=n=>n.toLocaleString('en-IN');
@@ -445,7 +485,7 @@ function digest(item){
  return JSON.stringify(item||null);
 }
 function resetData(){
- return Object.fromEntries(collections.concat('accountDetails').map(k=>[k,new Map()]));
+ return Object.fromEntries(collections.concat('accountDetails','collegeEvents','feedbackWindows','feedback','social','lostItems').map(k=>[k,new Map()]));
 }
 
 const gate=$('#gate'),panel=$('#workspace'),view=$('#view'),modal=$('#modal'),form=$('#credentials'),login=$('#submitLogin'),loginError=$('#loginError');
@@ -468,7 +508,174 @@ function closeModal(){
  if(modal.open)modal.close();
  modal.innerHTML='';dialogAction=null;
 }
+// Keep sensitive subscriptions scoped to the page that needs them.
+let extraStops=[],expiryTimer,epoch=0,calendarFilter='All';
+const picked=new Set(),semesterOptions=['All semesters',...Array.from({length:8},(_,i)=>'Semester '+(i+1))];
+const istTime=t=>new Date(t).toLocaleString('en-IN',{timeZone:'Asia/Kolkata',day:'numeric',month:'short',hour:'numeric',minute:'2-digit'})+' IST';
+const monthKey=()=>Number(CampusTime.date(CampusTime.now()).slice(0,7).replace('-',''));
+const remaining=(rows,days)=>[...rows.values()].filter(r=>CampusTime.valid(r.d.createdAt,days*CampusTime.day));
+function clearExtra(){
+ epoch++;extraStops.splice(0).forEach(fn=>fn());clearTimeout(expiryTimer);picked.clear();
+ for(const name of ['collegeEvents','feedbackWindows','feedback','social','lostItems']){
+  data[name].clear();ready.delete(name);
+ }
+}
+async function pageData(){
+ clearExtra();
+ if(userRole!=='owner'||!['events','feedback','moderation'].includes(key))return;
+ const serial=epoch;
+ const watchExtra=(name,src)=>extraStops.push(watch(name,src,cycle));
+ const col=name=>F.collection(db,name);
+ try{
+  await CampusTime.sync(F,db,identity);
+  if(serial!==epoch)return;
+  const recent=(name,days)=>F.query(col(name),F.where('createdAt','>',F.Timestamp.fromMillis(CampusTime.now()-days*CampusTime.day+5000)));
+  if(key==='events')watchExtra('collegeEvents',col('collegeEvents'));
+  if(key==='feedback'){
+   watchExtra('feedbackWindows',col('feedbackWindows'));
+   watchExtra('feedback',recent('feedback',2));
+  }
+  if(key==='moderation'){
+   if(mode==='Lost & Found')watchExtra('lostItems',recent('lostItems',7));
+   if(mode==='Discussions'||mode==='Comments')watchExtra('social',F.query(col('campus'),F.where('kind','in',mode==='Comments'?['comments','replies']:['threads'])));
+  }
+ }catch{if(serial===epoch)$('#warning').textContent='Could not confirm the server time. Reconnect and reopen this page.'}
+}
+function scheduleExpiry(times){
+ clearTimeout(expiryTimer);
+ const now=CampusTime.now(),next=Math.min(...times.filter(t=>t>now));
+ if(isFinite(next))expiryTimer=setTimeout(()=>{if(modal.open&&!pendingSave)closeModal();draw()},next-now+1);
+}
+function eventsView(){
+ const events=[...data.collegeEvents.values()].filter(({d})=>calendarFilter==='All'||semesterOptions[d.semester]===calendarFilter)
+  .sort((a,b)=>(a.d.date+a.d.time).localeCompare(b.d.date+b.d.time));
+ return `<section class="card stack"><div class="between wrap">
+ ${pick('Show','calendarFilter',['All',...semesterOptions],calendarFilter)}
+ <div class="actions">${btn('event','','Add event','calendar','primary')}<label class="upload">Upload CSV or JSON<input id="calendarFile" type="file" accept=".csv,.json,text/csv,application/json"></label></div></div>
+ <small>Use India time. CSV columns in order are semester, date, time, title, description. Use 0 for all semesters. Each import can add up to 100 events.</small>
+ ${btn('example','','Download CSV template','download','quiet')}</section>
+ <section class="card stack"><h2>College events · ${events.length}</h2><div class="list">
+ ${events.map(({id,d})=>`<article class="stack tight"><div class="between wrap"><span class="pill">${esc(semesterOptions[d.semester])}</span>
+ <small>${esc(d.date)} · ${esc(d.time)} IST</small></div><h3>${esc(d.title)}</h3><p class="description">${esc(d.description)}</p>
+ <div class="between wrap"><small>Published ${CampusTime.relative(d.createdAt)}</small><div class="row">${btn('event',id,'Edit','edit')}${btn('dropEvent',id,'Delete','trash','danger')}</div></div></article>`).join('')||empty('No events here yet')}</div></section>`;
+}
+function eventFields(v){
+ const semester=Number(v.semester),title=string(v.title).trim(),description=string(v.description||'').trim(),date=String(v.date),time=String(v.time);
+ if(!Number.isInteger(semester)||!semesterOptions[semester]||String(v.semester).trim()===''||!/^\d{4}-\d{2}-\d{2}$/.test(date)||!Number.isFinite(Date.parse(date))||new Date(date).toISOString().slice(0,10)!==date||!/^([01]\d|2[0-3]):[0-5]\d$/.test(time)||!title||title.length>120||description.length>600)
+  throw new InputError('Use semester 0–8, a real YYYY-MM-DD date, HH:MM time, a short title and up to 600 description characters.');
+ SharedLinks.check(title);SharedLinks.check(description);
+ return {semester,date,time,title,description};
+}
+function eventEditor(id,remove){
+ const row=data.collegeEvents.get(id),d=row?.d||{};
+ if(id&&!row)return toast('That event is no longer available.');
+ if(remove)return dialog('Delete event?',`<p>${esc(d.title)} · ${esc(d.date)}</p>`,'Delete event',async()=>{
+  await change(row.path,digest(d),null);return 'Event deleted.';
+ },true);
+ dialog(id?'Edit event':'Add college event',pick('Applies to','semester',semesterOptions,semesterOptions[d.semester]||'All semesters')+
+  field('Title','title',d.title||'','required maxlength="120"')+field('Date','date',d.date||CampusTime.date(CampusTime.now()),'required type="date"')+
+  field('Time in India','time',d.time||'09:00','required type="time"')+`<label>Description<textarea maxlength="600" name="description">${esc(d.description||'')}</textarea></label>`,'Save event',async f=>{
+   const next=eventFields({...f,semester:semesterOptions.indexOf(f.semester)});
+   next.updatedAt=F.serverTimestamp();
+   if(row)await change(row.path,digest(d),{...next,createdAt:d.createdAt});
+   else await F.addDoc(F.collection(db,'collegeEvents'),{...next,createdAt:F.serverTimestamp()});
+   return 'College calendar updated.';
+  });
+}
+function csvRows(raw){
+ const rows=[];let line=[],value='',quoted=false;
+ for(let i=0;i<=raw.length;i++){
+  const c=raw[i]??'\n';
+  if(c==='"'){
+   if(quoted&&raw[i+1]==='"'){value+='"';i++}else quoted=!quoted;
+  }else if(!quoted&&(c===','||c==='\n')){
+   line.push(value.trim());value='';
+   if(c==='\n'){if(line.some(Boolean))rows.push(line);line=[]}
+  }else if(c!=='\r')value+=c;
+ }
+ if(quoted||rows.shift()?.join(',')!=='semester,date,time,title,description')throw new InputError('Use the column names from the CSV template.');
+ return rows.map(r=>{
+  if(r.length!==5)throw new InputError('Each CSV row needs five columns. Put quotes around text containing commas.');
+  const [semester,date,time,title,description]=r;
+  return {semester,date,time,title,description};
+ });
+}
+async function eventFile(input){
+ const file=input.files[0],token=epoch;
+ input.value='';if(!file)return;
+ try{
+  if(file.size>300000)throw new InputError('Choose a CSV or JSON file under 300 KB.');
+  const raw=(await file.text()).replace(/^\ufeff/,'');
+  if(token!==epoch||userRole!=='owner')return;
+  const rows=/\.json$/i.test(file.name)?JSON.parse(raw):csvRows(raw);
+  if(!Array.isArray(rows)||!rows.length||rows.length>100)throw new InputError('Choose a file with 1–100 events.');
+  const events=rows.map(eventFields);
+  const signature=d=>JSON.stringify([d.semester,d.date,d.time,d.title]);
+  const seen=new Set([...data.collegeEvents.values()].map(r=>signature(r.d)));
+  for(const event of events){
+   const key=signature(event);if(seen.has(key))throw new InputError('Duplicate event in file or calendar. Check '+event.title+'.');seen.add(key);
+  }
+  dialog('Add '+events.length+' events?',`<p>Check these times before publishing to students.</p><ol>${events.map(e=>`<li>${esc(e.date)} ${esc(e.time)} · ${esc(semesterOptions[e.semester])} · ${esc(e.title)}</li>`).join('')}</ol>`,'Publish events',async()=>{
+   const batch=F.writeBatch(db);
+   for(const d of events)batch.set(F.doc(F.collection(db,'collegeEvents')),{...d,createdAt:F.serverTimestamp(),updatedAt:F.serverTimestamp()});
+   await batch.commit();return 'Events imported.';
+  });
+ }catch(e){toast(e instanceof InputError?e.message:'Check your file format. Nothing was imported.')}
+}
+function template(){
+ const a=document.createElement('a');
+ a.href=URL.createObjectURL(new Blob(['semester,date,time,title,description\r\n3,'+CampusTime.date(CampusTime.now()+7*CampusTime.day)+',10:00,Example lab,Room 204\r\n'],{type:'text/csv'}));a.download='studyhub-events.csv';a.click();
+ setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+}
+function feedbackView(){
+ const w=data.feedbackWindows.get('current')?.d,end=w?CampusTime.ms(w.openedAt)+3*CampusTime.day:0;
+ const open=end>CampusTime.now(),eligible=!w||(!open&&w.month<monthKey());
+ const rows=remaining(data.feedback,2).sort((a,b)=>CampusTime.ms(b.d.createdAt)-CampusTime.ms(a.d.createdAt));
+ for(const id of picked)if(!rows.some(r=>r.id===id))picked.delete(id);
+ scheduleExpiry([end,...rows.map(r=>CampusTime.ms(r.d.createdAt)+2*CampusTime.day)]);
+ return `<section class="card stack"><div class="between wrap"><h2>Monthly feedback</h2><span class="pill">${open?'Open':'Closed'}</span></div>
+ <p class="muted">${open?'Closes '+istTime(end):eligible?'You can open a 72-hour window once per calendar month.':'The next window is available next month.'}</p>
+ ${eligible?btn('openWindow','','Open for 3 days','calendar','primary'):''}</section>
+ <section class="card stack"><div class="between wrap"><h2>Inbox · ${rows.length}</h2>
+ ${rows.length?`<div class="actions">${btn('chooseAll','',picked.size===rows.length?'Clear selection':'Select All','check')}${picked.size?btn('eraseFeedback','','Delete selected ('+picked.size+')','trash','danger'):''}</div>`:''}</div>
+ <small>Visible to the owner only. Each submission expires 48 hours after sending.</small>
+ <div class="list">${rows.map(({d,id})=>`<article class="stack tight"><div class="between wrap"><label class="row"><input type="checkbox" data-pick="${esc(id)}" ${picked.has(id)?'checked':''}>${esc(d.name)}</label><small>${CampusTime.relative(d.createdAt)}</small></div><p class="description">${esc(d.body)}</p><div class="between wrap"><small>Expires ${istTime(CampusTime.ms(d.createdAt)+2*CampusTime.day)}</small>${btn('eraseFeedback',id,'Delete','trash','danger')}</div></article>`).join('')||empty('No current submissions')}</div></section>`;
+}
+function openWindow(){
+ dialog('Open feedback for 3 days?','<p>All verified students can send feedback for 72 hours. You can open this window once per month in India time.</p>','Open feedback',async()=>{
+  await F.setDoc(F.doc(db,'feedbackWindows/current'),{month:monthKey(),openedAt:F.serverTimestamp()});return 'Feedback is open.';
+ });
+}
+function removeFeedback(id){
+ const rows=remaining(data.feedback,2).filter(r=>id?r.id===id:picked.has(r.id));
+ if(!rows.length)return;
+ dialog('Delete '+rows.length+' submission'+(rows.length===1?'':'s')+'?','<p>Only the selected submissions will be removed. This cannot be undone.</p>','Confirm deletion',async()=>{
+  for(let i=0;i<rows.length;i+=400){
+   const b=F.writeBatch(db);for(const r of rows.slice(i,i+400))b.delete(F.doc(db,r.path));await b.commit();
+  }
+  picked.clear();draw();return 'Feedback removed.';
+ },true);
+}
+function moderateWriting(path,remove=false){
+ const row=data.wall.get(path)||[...data.social.values(),...data.lostItems.values()].find(r=>r.path===path);
+ if(!row||userRole!=='owner'||['about','count'].includes(row.id))return;
+ const lost=path.startsWith('lostItems/'),topic=row.d.kind==='threads';
+ const value=lost?row.d:parse(row.d.value);
+ if(remove)return dialog('Remove this content?',`<p>${esc(value.title||value.body||'Shared media')}</p>`,'Delete',async()=>{
+  await change(row.path,digest(row.d),null);return 'Content removed.';
+ },true);
+ if(lost)return;
+ dialog('Edit content',(topic?field('Title','title',value.title,'required maxlength="155"'):'')+`<label>Text<textarea name="body" rows="6" maxlength="${topic?7000:row.d.kind==='replies'?1200:4000}">${esc(value.body||'')}</textarea></label>`+
+ (path.startsWith('users/')?field('Link','link',value.link||'','maxlength="1500"'):''),'Save changes',async f=>{
+  if(!f.body&&!value.image&&!value.audio&&!f.link)throw new InputError('Enter text or delete this entry.');
+  const next={...value,body:f.body};if(topic)next.title=f.title;
+  if('link' in f)next.link=f.link?SharedLinks.normalise(f.link):'';
+  SharedLinks.check(next.body);if(topic)SharedLinks.check(next.title);
+  await change(path,digest(row.d),{...row.d,value:JSON.stringify(next)});return 'Content updated.';
+ });
+}
 function release(){
+ clearExtra();
  cycle++;identity=userRole=key=query='';draft=null;pageNo=0;mode='Marketplace';pendingSave=false;
  stops.splice(0).forEach(stop=>stop());contactStop?.();contactStop=null;
  data=resetData();metrics=aggregate(data);ready.clear();closeModal();
@@ -584,7 +791,7 @@ window.addEventListener('pagehide',e=>{if(e.persisted)release()});
 function toPage(next){
  if(!permittedPages(userRole).includes(next)||key===next||pendingSave)return;
  if(!leaveDraft())return;
- key=next;pageNo=0;query='';
+ key=next;pageNo=0;query='';void pageData();
  if(key==='users'){
   if(!contactStop)contactStop=watch('accountDetails',F.collection(db,'accountDetails'),cycle);
  }else if(contactStop){
@@ -597,12 +804,14 @@ function draw(changed=''){
  const all=required().every(name=>ready.has(name));
  $('#status').className='pill '+(all?'live':'pending');
  $('#status').textContent=all?'Live':'Syncing';
- $('#page').textContent=key==='moderation'?'Marketplace & Feed':pages[key][1];
+ $('#page').textContent=pages[key][1];
  $('#intro').textContent=pages[key][2];
  document.querySelectorAll('nav button').forEach(b=>b.setAttribute('aria-current',b.dataset.id===key?'page':'false'));
- const deps={overview:collections,menu:['messMenu','foodContacts'],subjects:['subjects'],users:['users','wall','accountDetails'],moderation:['wall','users','marketplaceItems']}[key];
+ const deps={overview:collections,menu:['messMenu','foodContacts'],subjects:['subjects'],users:['users','wall','accountDetails'],events:['collegeEvents'],feedback:['feedbackWindows','feedback'],moderation:['wall','users','marketplaceItems',...(mode==='Lost & Found'?['lostItems']:['Discussions','Comments'].includes(mode)?['social']:[])]}[key];
  if(changed&&!deps.includes(changed))return;
  if(!deps.every(n=>ready.has(n))){view.innerHTML='<div class="card muted" role="status">Loading from Firebase…</div>';return}
+ if(key==='feedback')view.innerHTML=feedbackView();
+ if(key==='events')view.innerHTML=eventsView();
  if(key==='overview')view.innerHTML=overview();
  if(key==='subjects')view.innerHTML=subjectView();
  if(key==='menu'){
@@ -684,7 +893,7 @@ function subjectView(){
 }
 function listingShell(){
  const people=key==='users';
- return `<div class="between wrap">${people?'':radioTabs(['Marketplace','Campus Feed'],'mode',mode)}
+ return `<div class="between wrap">${people?'':radioTabs(['Marketplace','Campus Feed','Discussions','Comments','Lost & Found'],'mode',mode)}
   <div class="search">${icon('search')}<input type="search" aria-label="Search ${people?'users':'content'}" maxlength="150" placeholder="${people?'Name, email, phone or branch':'Search content or author'}" value="${esc(query)}"></div></div>
   <section class="card stack" id="results"></section>`;
 }
@@ -708,6 +917,14 @@ function userTable(rows){
 const person=id=>data.users.get(id)?.d?.name||'Former student';
 function moderationRows(){
  const listings=mode==='Marketplace';
+ if(['Discussions','Comments','Lost & Found'].includes(mode)){
+  const lost=mode==='Lost & Found',rows=lost?remaining(data.lostItems,7):[...data.social.values()];
+  if(lost)scheduleExpiry(rows.map(r=>CampusTime.ms(r.d.createdAt)+7*CampusTime.day));
+  return rows.map(r=>{
+   const v=lost?r.d:parse(r.d.value);
+   return {...r,user:r.d.uid,post:{...v,body:lost?[v.where,v.info,v.contact].join(' · '):v.body,tag:lost?v.type:r.d.kind,time:CampusTime.ms(r.d.createdAt)||Number(v.time)}};
+  }).filter(r=>matches(query,person(r.user),r.post.title,r.post.body)).sort((a,b)=>b.post.time-a.post.time);
+ }
  if(listings)return [...data.marketplaceItems.values()].filter(({d})=>matches(query,d.title,d.category,d.description,d.status,person(d.sellerUid)))
  .sort((a,b)=>(b.d.createdAt?.toMillis?.()||0)-(a.d.createdAt?.toMillis?.()||0));
  return metrics.posts.filter(({user,post})=>matches(query,person(user),post.body,post.tag,post.link)).sort((a,b)=>(+b.post.time||0)-(+a.post.time||0));
@@ -715,18 +932,19 @@ function moderationRows(){
 function review(r){
  const market=mode==='Marketplace',d=market?r.d:r.post,author=market?d.sellerUid:r.user;
  const src=image(d.image),sound=market?'':audio(d.audio);
- const badge=market?d.status:data.users.get(author)?.d?.isPrivate?'Private':'Public';
+ const badge=market?d.status:mode!=='Campus Feed'?mode:data.users.get(author)?.d?.isPrivate?'Private':'Public';
  return `<article class="stack tight"><div class="between wrap">
   <div class="row">${avatar(data.users.get(author)?.d)}<div class="grow"><strong>${esc(person(author))}</strong>
-  <div><small>${date(market?d.createdAt:d.time)} · ${esc(market?d.category:d.tag||'Post')}</small></div></div></div>
+  <div><small>${CampusTime.relative(r.d.createdAt||d.time)} · ${esc(market?d.category:d.tag||'Post')}</small></div></div></div>
   <span class="pill">${esc(badge)}</span></div>
   <div class="row">${market&&src?`<img class="thumb" alt="Listing" src="${src}" loading="lazy">`:''}<div class="grow">
-  ${market?`<h3>${esc(d.title)} · ₹${num(Number(d.price)||0)}</h3>`:''}
+  ${market?`<h3>${esc(d.title)} · ₹${num(Number(d.price)||0)}</h3>`:d.title?`<h3>${esc(d.title)}</h3>`:''}
   <p class="description">${esc(market?d.description:d.body)}</p></div></div>
   ${!market&&src?`<img class="post-img" loading="lazy" alt="Post" src="${src}">`:''}
   ${sound?`<audio preload="none" controls src="${sound}"></audio>`:''}
   <div class="between wrap"><div class="grow">${market?'':noteLink(d.link)}</div>
-  ${btn('moderate',r.path,market?'Delete listing':'Delete post','trash','danger')}</div></article>`;
+  ${!market&&mode!=='Lost & Found'?btn('editWriting',r.path,'Edit','edit'):''}
+  ${btn(market||mode==='Campus Feed'?'moderate':'dropWriting',r.path,market?'Delete listing':mode==='Comments'?'Delete comment':'Delete post','trash','danger')}</div></article>`;
 }
 function showRows(){
  const people=key==='users',all=people?userRows():moderationRows();
@@ -763,6 +981,7 @@ async function change(path,before,next){
   if(digest(current.data())!==before)throw new InputError('This record changed elsewhere. Close the editor and reopen it to see the latest version.');
   if(next===null){
    t.delete(ref);
+   if(path.startsWith('lostItems/'))t.delete(F.doc(db,'lostIndex/'+path.split('/')[1]));
    const parts=path.split('/');
    if(parts.length===4&&parts[0]==='users'&&parts[2]==='wall'&&parts[3].startsWith(parts[1]+'_')){
     t.delete(F.doc(db,'feedIndex/'+parts[3]));
@@ -862,6 +1081,16 @@ panel.addEventListener('click',e=>{
  const {act,id}=b.dataset;
  switch(act){
   case 'nav':toPage(id);break;
+  case 'event':case 'dropEvent':eventEditor(id,act==='dropEvent');break;
+  case 'example':template();break;
+  case 'openWindow':openWindow();break;
+  case 'chooseAll':{
+   const rows=remaining(data.feedback,2);
+   if(picked.size===rows.length)picked.clear();else for(const r of rows)picked.add(r.id);
+   draw();break;
+  }
+  case 'eraseFeedback':removeFeedback(id);break;
+  case 'editWriting':case 'dropWriting':moderateWriting(id,act==='dropWriting');break;
   case 'day':if(day!==id&&leaveDraft()){day=id;draw()}break;
   case 'discard':if(leaveDraft())draw();break;
   case 'addContact':contactEditor('');break;
@@ -869,7 +1098,7 @@ panel.addEventListener('click',e=>{
   case 'deleteContact':case 'moderate':confirmDelete(act,id);break;
   case 'addSubject':subjectEditor('');break;
   case 'editSubject':case 'deleteSubject':subjectEditor(id,act==='deleteSubject');break;
-  case 'mode':mode=id;query='';pageNo=0;view.innerHTML=listingShell();showRows();break;
+  case 'mode':mode=id;query='';pageNo=0;view.innerHTML='';void pageData();draw();break;
   case 'move':pageNo+=Number(id);showRows();window.scrollTo(0,0);break;
  }
 });
@@ -878,6 +1107,11 @@ view.addEventListener('input',e=>{
  if(e.target.closest('#dayEditor')&&draft)draft.dirty=true;
 });
 view.addEventListener('change',e=>{
+ if(e.target.id==='calendarFile')return eventFile(e.target);
+ if(e.target.name==='calendarFilter'){calendarFilter=e.target.value;return draw()}
+ if(e.target.dataset.pick){
+  const id=e.target.dataset.pick;e.target.checked?picked.add(id):picked.delete(id);return draw();
+ }
  if(key!=='subjects')return;
  const {name,value}=e.target;
  if(name==='branch')term.branch=value;

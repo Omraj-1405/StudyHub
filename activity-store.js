@@ -42,11 +42,11 @@ const ActivityStore=(()=>{
    if(!['reactions','comments','replies','posts','threads'].includes(kind))return;
    const before=previous&&describe(kind,key,previous),now=value&&describe(kind,key,value);
    // Reposts, notes, downvotes and unrelated edits do not reset a like's date.
-   if(!before&&!now||before&&now&&before.tab===now.tab&&before.root===now.root)return;
-   if(before)batch.delete(doc(path+'/'+tabs[before.tab][1]+key));
+   if(!before&&!now||before&&now&&before.tab===now.tab&&before.root===now.root&&before.snippet===now.snippet)return;
+   if(before&&!now)batch.delete(doc(path+'/'+tabs[before.tab][1]+key));
    if(now){
     const {tab,time,...row}=now,[field,prefix]=tabs[tab];
-    batch.set(doc(path+'/'+prefix+key),{...row,[field]:time||Date.now()});
+    batch.set(doc(path+'/'+prefix+key),{...row,[field]:time||CampusTime.now()});
    }
   }
   async function fetch(source,where,cursor){

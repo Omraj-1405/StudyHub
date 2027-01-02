@@ -5,7 +5,7 @@ const Cloud=(()=>{
   apiKey:'AIzaSyDGNEWyjGBGFcyE6f_RtniOrujYF44zraA',
   authDomain:'studyhub-campus-os.firebaseapp.com',
   databaseURL:'https://studyhub-campus-os-default-rtdb.asia-southeast1.firebasedatabase.app',
-  projectId:'studyhub-campus-os',appId:'1:617769649902:web:537c672c46bdd3d8d595ff'
+  projectId:'studyhub-campus-os',messagingSenderId:'617769649902',appId:'1:617769649902:web:537c672c46bdd3d8d595ff'
  };
  const root='https://www.gstatic.com/firebasejs/13.5.1/';
  const resumeKey='studyhub.session.v1',actions={url:'https://omraj-1405.github.io/StudyHub/'};
@@ -260,6 +260,7 @@ const Cloud=(()=>{
  }
  async function logout(){
   // The explicit Sign out action is the only place that removes the local account hint.
+  if(CampusStore.subscribed())try{await CampusStore.reminders(0)}catch{toast('Could not unsubscribe this device. You can disable reminders in site settings.')}
   await A.signOut(auth);pendingPhone=null;
   ++revision;opening=null;
   try{localStorage.removeItem(resumeKey)}catch{toast('Could not remove the saved account label.')}

@@ -25,6 +25,11 @@ service cloud.firestore {
       allow get: if own(id);
       allow list, write: if false;
     }
+    match /timeChecks/{id} {
+      allow get, delete: if own(id) && verified();
+      allow create, update: if own(id) && verified()
+        && request.resource.data.keys().hasOnly(['at']) && request.resource.data.at == request.time;
+    }
     function recent() {
       return verified() && request.auth.token.auth_time * 1000 > request.time.toMillis() - 300000;
     }
@@ -117,8 +122,12 @@ service cloud.firestore {
       }
       match /wall/{post} {
         allow read: if visible(id);
-        allow create, update: if member() && own(id) && request.resource.data.keys().hasOnly(['value'])
-          && text(request.resource.data.value,950000) && shareable(request.resource.data.value);
+        function validPost(d) { return text(d.value,950000) && shareable(d.value); }
+        allow create: if member() && own(id) && validPost(request.resource.data)
+          && request.resource.data.keys().hasOnly(['value','createdAt'])
+          && (post in ['about','count'] || request.resource.data.createdAt == request.time);
+        allow update: if ((member() && own(id)) || (!(post in ['about','count']) && owner()))
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['value']) && validPost(request.resource.data);
         allow delete: if (member() && own(id))
           || (!(post in ['about','count']) && owner());
       }
@@ -191,7 +200,7 @@ service cloud.firestore {
     // Forum, notes, poll and item records belong to the student who wrote them.
     match /campus/{key} {
       function valid(d) {
-        return d.keys().hasOnly(['uid','kind','id','value','threadTime','activityFor','noteVote']) && d.uid == uid()
+        return d.keys().hasOnly(['uid','kind','id','value','threadTime','activityFor','noteVote','createdAt']) && d.uid == uid()
           && (!('threadTime' in d) || (d.kind == 'threads' && d.threadTime is int
             && d.threadTime > 0 && d.threadTime <= request.time.toMillis()+300000))
           && (!('activityFor' in d) || (d.kind in ['comments','replies','reactions']
@@ -202,11 +211,16 @@ service cloud.firestore {
           && ((d.kind == 'poll' && d.id == 'vote' && d.value in [0,1,2])
           || (d.kind != 'poll' && text(d.value,950000) && shareable(d.value)));
       }
-      allow read: if member() || (resource.data.kind == 'notes' && owner());
-      allow create: if member() && valid(request.resource.data);
-      allow update: if member() && resource.data.uid == uid() && valid(request.resource.data);
-      // This exception applies only to study materials. It grants no permission to edit another student's work.
-      allow delete: if member() && (resource.data.uid == uid() || (resource.data.kind == 'notes' && creator()));
+      allow read: if member() || (resource.data.kind in ['notes','threads','comments','replies'] && owner());
+      allow create: if member() && valid(request.resource.data) && request.resource.data.kind != 'items'
+        && (!(request.resource.data.kind in ['comments','replies','threads','notes']) || request.resource.data.createdAt == request.time);
+      allow update: if (member() && resource.data.uid == uid() && valid(request.resource.data)
+        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['uid','id','kind','createdAt']))
+        || (owner() && resource.data.kind in ['comments','replies','threads']
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['value'])
+          && text(request.resource.data.value,30000) && shareable(request.resource.data.value));
+      allow delete: if (member() && (resource.data.uid == uid() || (resource.data.kind == 'notes' && creator())))
+        || (owner() && resource.data.kind in ['comments','replies','threads']);
 
       match /parts/{index} {
         function parentPath() { return /databases/$(database)/documents/campus/$(key); }
@@ -221,6 +235,88 @@ service cloud.firestore {
         allow create: if verified() && !exists(parentPath()) && validPart(request.resource.data);
         allow delete: if verified() && exists(parentPath()) && !existsAfter(parentPath());
       }
+    }
+    // Only the project owner's console-managed identity can publish the college calendar.
+    match /collegeEvents/{event} {
+      function validEvent(d) {
+        return d.keys().hasOnly(['semester','title','date','time','description','createdAt','updatedAt'])
+          && d.semester is int && d.semester >= 0 && d.semester <= 8
+          && text(d.title,120) && d.title.size() > 0 && text(d.description,600)
+          && shareable(d.title) && shareable(d.description)
+          && d.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+          && d.time.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$') && d.updatedAt == request.time;
+      }
+      allow read: if member() || owner();
+      allow create: if owner() && validEvent(request.resource.data) && request.resource.data.createdAt == request.time;
+      allow update: if owner() && validEvent(request.resource.data) && request.resource.data.createdAt == resource.data.createdAt;
+      allow delete: if owner();
+    }
+    match /reminderDevices/{device} {
+      function enrollment(d) {
+        return d.keys().hasOnly(['uid','token','semester','updatedAt']) && d.uid == uid()
+          && device == uid() + '~' + device.split('~')[1]
+          && d.semester is int && d.semester >= 1 && d.semester <= 8
+          && text(d.token,4096) && d.token.size() > 20 && d.updatedAt == request.time;
+      }
+      allow create: if member() && enrollment(request.resource.data);
+      allow update: if member() && own(resource.data.uid) && enrollment(request.resource.data);
+      allow read, delete: if member() && own(resource.data.uid);
+    }
+    match /feedbackWindows/{key} {
+      function currentMonth() {
+        let ist = request.time + duration.value(330,'m');
+        return ist.year() * 100 + ist.month();
+      }
+      function opens(d) {
+        return key == 'current' && d.keys().hasOnly(['openedAt','month'])
+          && d.month == currentMonth() && d.openedAt == request.time;
+      }
+      allow read: if member() || owner();
+      allow create: if owner() && opens(request.resource.data);
+      allow update: if owner() && opens(request.resource.data) && resource.data.month < currentMonth()
+        && resource.data.openedAt + duration.value(72,'h') <= request.time;
+    }
+    match /feedback/{submission} {
+      function sending(d) {
+        let window = get(/databases/$(database)/documents/feedbackWindows/current).data;
+        return window.openedAt <= request.time && request.time < window.openedAt + duration.value(72,'h')
+          && d.keys().hasOnly(['uid','name','body','createdAt']) && d.uid == uid()
+          && d.name == get(person(uid())).data.name && d.createdAt == request.time
+          && text(d.body,6000) && d.body.matches('^\\S+( \\S+){0,99}$') && shareable(d.body);
+      }
+      allow create: if member() && sending(request.resource.data);
+      allow read: if owner() && resource.data.createdAt > request.time - duration.value(48,'h');
+      allow delete: if owner();
+    }
+    match /lostIndex/{key} {
+      function linked(d) {
+        let item = getAfter(/databases/$(database)/documents/lostItems/$(key)).data;
+        return d.keys().hasOnly(['uid','changedAt']) && d.uid == uid() && item.uid == uid()
+          && d.changedAt == request.time && item.updatedAt == request.time;
+      }
+      allow read: if member() || owner();
+      allow create, update: if member() && linked(request.resource.data);
+      allow delete: if (owner() || (member() && own(resource.data.uid)))
+        && !existsAfter(/databases/$(database)/documents/lostItems/$(key));
+    }
+    match /lostItems/{key} {
+      function fresh() { return resource.data.createdAt > request.time - duration.value(7,'d'); }
+      function report(d) {
+        return d.keys().hasOnly(['uid','title','type','where','contact','info','image','audio','resolved','createdAt','updatedAt'])
+          && d.uid == uid() && d.updatedAt == request.time && d.resolved is bool && d.type in ['Lost','Found']
+          && text(d.title,100) && d.title.size() > 0 && text(d.where,100) && text(d.contact,150)
+          && text(d.info,500) && shareable(d.title) && shareable(d.info) && shareable(d.contact) && shareable(d.where)
+          && text(d.audio,630000) && (d.audio == '' || d.audio.matches('^data:audio/.*'))
+          && (d.image == '' || (text(d.image,1500) && d.image.matches('^https?://.*') && shareable(d.image))
+             || (text(d.image,266687) && d.image.matches('^data:image/jpeg;base64,[A-Za-z0-9+/]+=*$')))
+          && getAfter(/databases/$(database)/documents/lostIndex/$(key)).data.changedAt == request.time;
+      }
+      allow get: if (member() || owner()) && fresh();
+      allow list: if owner() && fresh();
+      allow create: if member() && report(request.resource.data) && request.resource.data.createdAt == request.time;
+      allow update: if member() && own(resource.data.uid) && fresh() && report(request.resource.data)
+        && request.resource.data.createdAt == resource.data.createdAt;
+      allow delete: if owner() || (member() && own(resource.data.uid));
     }
     match /subjects/{key} {
       allow read: if member() || editor();
@@ -250,13 +346,13 @@ service cloud.firestore {
     }
     match /rides/{ride} {
       function validRide(d) {
-        return d.keys().hasOnly(['host','destination','departure','seats','note','status'])
+        return d.keys().hasOnly(['host','destination','departure','seats','note','status','createdAt'])
           && d.host == uid() && text(d.destination,100) && d.destination.size() > 0
           && d.departure is int && d.seats is int && d.seats >= 1 && d.seats <= 12
           && text(d.note,400) && shareable(d.note) && shareable(d.destination) && d.status in ['Open','Full','Completed'];
       }
       allow read: if member() || owner();
-      allow create: if member() && validRide(request.resource.data)
+      allow create: if member() && validRide(request.resource.data) && request.resource.data.createdAt == request.time
         && request.resource.data.status == 'Open' && request.resource.data.departure > request.time.toMillis();
       allow update: if member() && resource.data.host == uid() && validRide(request.resource.data)
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status']);
@@ -317,26 +413,63 @@ service cloud.firestore {
         return item.status == 'Available' && item.sellerUid == d.sellerUid && item.title == d.title;
       }
       function chat(d) {
-        return d.keys().hasOnly(['itemId','buyerUid','sellerUid','title','latestId','senderUid','lastText','createdAt'])
+        return d.keys().hasOnly(['itemId','buyerUid','sellerUid','title','latestId','senderUid','lastText','createdAt','openedAt'])
           && d.itemId.matches('^[a-zA-Z0-9_-]{1,150}$') && chatId == d.itemId + '~' + d.buyerUid
           && d.sellerUid != d.buyerUid && d.senderUid == uid() && d.createdAt == request.time
-          && d.latestId.matches('^[a-zA-Z0-9_-]{1,150}$') && text(d.lastText,700) && d.lastText.size() > 0 && shareable(d.lastText)
+          && d.latestId.matches('^[a-zA-Z0-9_-]{1,150}$') && d.lastText == ''
           && liveListing(d)
           && getAfter(/databases/$(database)/documents/marketplaceChats/$(chatId)/messages/$(d.latestId)).data.createdAt == request.time;
       }
       allow read, delete: if member() && participant(resource.data);
-      allow create: if member() && request.resource.data.buyerUid == uid() && chat(request.resource.data);
+      allow create: if member() && request.resource.data.buyerUid == uid() && request.resource.data.openedAt == request.time && chat(request.resource.data);
       allow update: if member() && participant(resource.data)
-        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['buyerUid','sellerUid','itemId'])
+        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['buyerUid','sellerUid','itemId','openedAt'])
         && chat(request.resource.data);
       match /messages/{messageId} {
         function newMessage(d) {
           let parent = getAfter(chatPath()).data;
           return d.keys().hasOnly(['senderUid','body','createdAt']) && d.senderUid == uid()
             && d.createdAt == request.time && parent.createdAt == request.time && participant(parent)
-            && parent.latestId == messageId && parent.senderUid == uid() && parent.lastText == d.body;
+            && parent.latestId == messageId && parent.senderUid == uid() && text(d.body,700) && d.body.size() > 0 && shareable(d.body);
         }
-        allow read, delete: if member() && participant(get(chatPath()).data);
+        allow read: if member() && participant(get(chatPath()).data)
+          && resource.data.createdAt > request.time - duration.value(24,'h')
+          && (!('openedAt' in get(chatPath()).data) || resource.data.createdAt >= get(chatPath()).data.openedAt);
+        allow delete: if member() && participant(get(chatPath()).data);
+        allow create: if member() && newMessage(request.resource.data);
+      }
+    }
+    match /rideChats/{chatId} {
+      function participant(d) { return d.buyerUid == uid() || d.sellerUid == uid(); }
+      function chatPath() { return /databases/$(database)/documents/rideChats/$(chatId); }
+      function liveListing(d) {
+        let item = get(/databases/$(database)/documents/rides/$(d.itemId)).data;
+        return item.status != 'Completed' && item.departure > request.time.toMillis() && item.host == d.sellerUid && item.destination == d.title;
+      }
+      function chat(d) {
+        return d.keys().hasOnly(['itemId','buyerUid','sellerUid','title','latestId','senderUid','lastText','createdAt','openedAt'])
+          && d.itemId.matches('^[a-zA-Z0-9_-]{1,150}$') && chatId == d.itemId + '~' + d.buyerUid
+          && d.sellerUid != d.buyerUid && d.senderUid == uid() && d.createdAt == request.time
+          && d.latestId.matches('^[a-zA-Z0-9_-]{1,150}$') && d.lastText == ''
+          && liveListing(d)
+          && getAfter(/databases/$(database)/documents/rideChats/$(chatId)/messages/$(d.latestId)).data.createdAt == request.time;
+      }
+      allow read, delete: if member() && participant(resource.data);
+      allow create: if member() && request.resource.data.buyerUid == uid() && request.resource.data.openedAt == request.time && chat(request.resource.data);
+      allow update: if member() && participant(resource.data)
+        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['buyerUid','sellerUid','itemId','openedAt'])
+        && chat(request.resource.data);
+      match /messages/{messageId} {
+        function newMessage(d) {
+          let parent = getAfter(chatPath()).data;
+          return d.keys().hasOnly(['senderUid','body','createdAt']) && d.senderUid == uid()
+            && d.createdAt == request.time && parent.createdAt == request.time && participant(parent)
+            && parent.latestId == messageId && parent.senderUid == uid() && text(d.body,700) && d.body.size() > 0 && shareable(d.body);
+        }
+        allow read: if member() && participant(get(chatPath()).data)
+          && resource.data.createdAt > request.time - duration.value(24,'h')
+          && (!('openedAt' in get(chatPath()).data) || resource.data.createdAt >= get(chatPath()).data.openedAt);
+        allow delete: if member() && participant(get(chatPath()).data);
         allow create: if member() && newMessage(request.resource.data);
       }
     }

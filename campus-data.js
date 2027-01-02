@@ -14,7 +14,7 @@ const CampusData=(()=>{
  const image=s=>typeof s==='string'&&/^data:image\/(jpeg|png|webp);base64,[a-z0-9+/=]+$/i.test(s)?s:'';
  const audio=s=>typeof s==='string'&&/^data:audio\/(webm|mp4|ogg|mpeg|wav|aac)(;codecs=[\w., -]+)?;base64,[a-z0-9+/=]+$/i.test(s)?s:'';
  const order=(a,b)=>a.time-b.time||a.id.localeCompare(b.id);
- const now=()=>Date.now()+300000;
+ const now=()=>CampusTime.now()+300000;
  const from=c=>({id:c.id,author:c.author,time:c.time,body:text(c.body)});
  const personal='roll friends saved savedInfo labs events cards courses priorCredits priorGpa accent light term selections baselines';
  const publicFields='name branch year bio links photo skills';

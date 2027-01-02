@@ -34,7 +34,7 @@ const Campus=(()=>{
    <small>System follows this device’s colour scheme.</small>
    <div class="between wrap"><h3>Account visibility</h3>${btn('campus','privacy',u.isPrivate?'Private':'Public','secondary','','role="switch" aria-label="Private account" aria-checked="'+!!u.isPrivate+'"')}</div>
    <small>${u.isPrivate?'Among students, only accepted friends can see your full profile and posts.':'All members can see your profile and feed posts.'} Your directory name, avatar, forum activity and campus listings are visible to members. The owner can review profiles and posts for moderation and see your account email and phone.</small>
-   </section>${creator()?`<section class="panel block stack">${heading('Creator panel',badge(u))}
+   </section>${feedbackCard()}${creator()?`<section class="panel block stack">${heading('Creator panel',badge(u))}
    ${catalog()}${edit('subjects','Add/Edit Subject')}${edit('menu:'+days[ui.day],'Edit Annapurna menu')}${edit('food','Add restaurant')}
    <small>Manage individual phone listings in Annapurna.</small><a class="secondary" target="_blank" rel="noopener noreferrer" href="https://omraj-1405.github.io/StudyHub/admin.html">Open StudyHub Admin ${icon('external',15)}</a></section>`:''}`;
  }
@@ -160,7 +160,7 @@ const Campus=(()=>{
  function rideCard(r){
   const host=mine(r.host),requests=attending(r.key);
   const mineReq=requests.find(q=>mine(q.student));
-  const expired=r.departure<=Date.now(),available=r.status==='Open'&&!expired;
+  const expired=r.departure<=CampusTime.now(),available=r.status==='Open'&&!expired;
   const status=expired&&r.status==='Open'?'Departed':r.status;
   const accepted=requests.filter(q=>q.state==='Accepted').length;
   const commands=host?`
@@ -174,13 +174,15 @@ const Campus=(()=>{
   return `<article class="panel block stack">
    <div class="between">${author(who(r.host),host?'Your ride':'Ride host')}${tag(status,status==='Open'?'green':'slate')}</div>
    <h2 data-ride="${esc(r.key)}">${esc(r.destination)}</h2><div class="row wrap">${icon('calendar',16)}${esc(rideTime(r.departure))} IST</div>
-   <div>${esc(r.seats)} ${r.seats===1?'companion':'companions'} needed</div>${r.note?`<p class="muted">${SharedLinks.richText(r.note,nl)}</p>`:''}${commands}</article>`;
+   <div>${esc(r.seats)} ${r.seats===1?'companion':'companions'} needed</div>${r.note?`<p class="muted">${SharedLinks.richText(r.note,nl)}</p>`:''}${commands}
+   ${r.createdAt?timeLabel(CampusTime.ms(r.createdAt)):''}${!host&&r.status!=='Completed'&&r.departure>CampusTime.now()?btn('market','auto:'+r.key,icon('comment',16)+'Chat with host','secondary'):''}</article>`;
  }
  function rides(){
   const filter=ui.rideFilter||'Upcoming';
-  const list=ridesList().filter(r=>who(r.host)&&(filter==='All'||filter==='My rides'&&(mine(r.host)||attending(r.key).some(q=>mine(q.student)))||filter==='Upcoming'&&r.departure>Date.now()&&r.status!=='Completed'));
+  const list=ridesList().filter(r=>who(r.host)&&(filter==='All'||filter==='My rides'&&(mine(r.host)||attending(r.key).some(q=>mine(q.student)))||filter==='Upcoming'&&r.departure>CampusTime.now()&&r.status!=='Completed'));
   return `<div class="stack"><div class="panel block stack">${heading('Leaving from the gate?',button('edit:ride',icon('plus',16)+'Post ride','primary'))}
    <p class="muted">Find company for an auto or a trip into town. Meet at a public gate. ${live()?'Only the host and requester see each request.':'These demo rides stay on this device.'}</p></div>
+   <div class="between wrap">${btn('market','auto:',icon('comment',16)+'Messages','secondary')}</div>
    ${tabs('rideFilter',['Upcoming','My rides','All'],filter)}
    <div class="cards">${list.sort((a,b)=>a.departure-b.departure).map(rideCard).join('')||blank('No rides here yet','Post a destination and time to invite a ride buddy.')}</div></div>`;
  }
@@ -220,7 +222,7 @@ const Campus=(()=>{
    u.friends=u.friends.filter(v=>v!==peer);p.friends=p.friends.filter(v=>v!==id);
    if(type==='accept'){u.friends.push(peer);p.friends.push(id)}
   }
-  if(type==='publishRide')data.rides.unshift({...body,key:uid(),host:id,status:'Open'});
+  if(type==='publishRide')data.rides.unshift({...body,key:uid(),host:id,status:'Open',createdAt:CampusTime.now()});
   if(type==='rideStatus')rideBy(key).status=body;
   if(type==='joinRide')data.joins.push({ride:key,host:body,student:id,key:key+'~'+id,state:'Pending'});
   if(type==='allowRide')data.joins.find(q=>q.key===key).state='Accepted';

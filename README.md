@@ -66,7 +66,7 @@ The local demo uses `studyhub.juet.v1` and `studyhub.juet.v1.views` in localStor
 | View | What you can do |
 | --- | --- |
 | Dashboard | Check attendance, CGPA, pending labs, friends and posts. Jump to an upcoming event or a trending thread. |
-| Campus Feed | Post text, a direct video or website link, code, a captured or uploaded image, or a recorded voice note. Sort by For You, Latest or Friends and return to Bookmarks. Like, repost, comment, copy links and delete your own posts. |
+| Campus Feed | Post text, a direct video or website link, code, a captured or uploaded image, or a recorded voice note. Sort by For You, Latest or Friends and return to Bookmarks. Like, repost, comment, copy links and edit or delete your own posts and comments. |
 | Friends & Directory | Search by name, branch, year or skill. Review Incoming Requests, Sent and Friends, accept or decline requests, cancel pending invitations, remove friends and check the leaderboard. |
 | Discussions | Use For You, Latest, Friends, Top or saved threads across five topic channels. Post threads with flair, bold text and code. Vote on threads and replies, nest replies and collapse branches. |
 | Notes & PYQs Vault | Filter by uploader, subject, type or semester. Publish PDFs, slides, notes and links. Share, download, upvote and bookmark materials. |
@@ -148,6 +148,36 @@ Use Firebase Console with a trusted project administrator to manage roles. Verif
 
 For local testing serve the repository over localhost. Run `node admin-test.cjs` to check the isolated authentication flow and simulated records. When editing the admin inline script, use `node admin-test.cjs --hash` and replace its SHA-256 value in the page content security policy. This keeps the single-file page free from inline event handlers.
 
+## Semester events, feedback and expiring content
+
+StudyHub stays on Firebase Spark. The student app keeps its existing static modules and Firebase login. The new scheduler is a private Google Apps Script that runs separately from the website. Students never run the scheduler.
+
+### Setup in order
+
+1. In Firebase Console → Authentication, check the owner's verified email and UID. In Firestore, keep exactly one `admins/{uid}` document with the string field `role` equal to `owner`. Only that role manages events, feedback and moderation. The existing editor role only manages the menu and subjects. A student badge grants no new access.
+2. Publish `firestore.rules` in Firestore → Rules. Keep the existing Realtime Database rules for personal data. Deploy the whole site together. After an upgrade, refresh old tabs. Earlier versions cannot create records missing the server timestamp.
+3. Under Project settings → Cloud Messaging, enable the HTTP v1 API and use the project's Web Push key pair. The public key in `campus-store.js` is for this project. For a different Firebase project, replace both web configurations and this public key, then change PROJECT in `scheduler.gs`. Keep private keys out of GitHub.
+4. Create a standalone private project at [Google Apps Script](https://script.google.com/). Copy `scheduler.gs` into Code.gs. In Project settings enable the manifest, then copy `appsscript.json` into that file. Save. Run **installStudyHub** as the Firebase project owner and review the requested permissions. The script checks Firestore and validates a test message without delivering it. It installs one five-minute timer. No web app deployment is needed. In Triggers check for **studyHubTick** and in Executions check for successful runs. Delete that trigger to stop it.
+5. No Cloud Functions, Cloud Storage bucket or Firestore TTL policy is required. Free quotas still apply. The timer uses short-lived Google authorization, which can access project data outside the client rules. Never share the script or its logs with students. The browser receives pushes through the existing `sw.js` only on devices that opt in.
+
+### Feature checks with two student accounts and the owner
+
+Use separate browser profiles. Use a disposable Firebase project for destructive or time-based tests. Avoid creating test events in a real class calendar.
+
+| Feature and data | How to test |
+| --- | --- |
+| Posts in `users/{uid}/wall` and threads, replies and comments in `campus` | Create a post as A, comment as B, then edit each as its author. Refresh the feed on the other device. Only authors see edit and delete controls. Try a nested discussion and delete a parent comment. The child remains. In Admin → Moderation select the content type and verify editing and confirmed deletion. Existing public feeds, accepted-friend privacy and shared discussions still work. |
+| Buy & Sell and auto travel | As B, choose Contact Seller on A's listing or Chat with host on A's ride. As A, open Messages from either board and reply. Only those two UIDs can read the room in `marketplaceChats` or `rideChats`. Each `messages` document expires separately after 24 hours. No message text is copied to new inbox previews. Test a third account and the admin panel. This is access control. Firebase project operators with console access can still read stored data. |
+| College calendar in `collegeEvents` | In Admin → College calendar, add, edit, then delete a semester 3 event. Check both student tabs for live updates. Choose semester 4 to check separation. Use semester 0 for all semesters. Download the CSV template, or upload a JSON array of objects with the same field names. Check the preview and confirm. Imports accept 1–100 events and reject duplicates. Personal study events remain separate. |
+| Push and `reminderDevices` | In Study Calendar choose a semester and enable reminders on an HTTPS device. Allow browser notifications. Check a test event before 8 PM and again at 8 AM India time, including with StudyHub closed. Tap the notification to open the correct date. Turn off reminders to unregister. Reminders are best effort, within the scheduled hour. A device may delay or suppress delivery. Events starting before 8 AM still use the 8 AM day reminder. |
+| Feedback in `feedbackWindows/current` and `feedback` | Check Profile & Socials while closed. In Admin → Feedback confirm opening. Verify the 72-hour window cannot reopen in the same Indian calendar month. Try 100 and 101 words. Only the owner can read the submitted name and text. Check individual delete, multiple selection, Select All, cancel and confirm. Each entry expires after 48 hours, independent of the window closing. |
+| Reports in `lostItems` with lightweight `lostIndex` | Report an item with a busy photo. Verify the JPEG is under 200,000 bytes before upload. A direct image URL stays a link to an external host. Edit the report and toggle its status. Check that createdAt is unchanged, a peer cannot modify it and the owner can delete it in Moderation. Reports expire in seven days. |
+| Server time and cleanup | The server writes `createdAt` and `timeChecks/{uid}`. The client uses elapsed time since synchronization, resyncs when the page returns and hides expired entries even before cleanup. In a test project check just before and after the boundaries, then run studyHubTick. The sweep runs about every six hours in bounded batches. Offline devices resync on reconnection. Older records created before the upgrade can only display their original stored times. |
+
+In the Firestore Rules Playground, test a signed-out request, both student UIDs, an unrelated verified account and the verified owner. Try to change the author or createdAt, open a feedback window as a student, get someone else's feedback or access another pair's message. Each must be denied. Queries for expiring content use a small safety margin so requests can reach Firebase before the cutoff.
+
+Local checks use Node.js with simulated accounts, no production writes and no secret keys. Run `node sync-test.cjs`, `node admin-test.cjs`, `node vault-test.cjs` and `node feed-test.cjs`. The simulated database checks application behavior. Use Firebase's own rules tests for authorization.
+
 ## Live data and privacy
 
 | Area | Access |
@@ -167,7 +197,7 @@ To delete an account, go to **Account & sync → Delete account**, enter your pa
 
 The service worker caches the 29 application resources for offline use. Firebase data and credentials are excluded from the cache. Sign-in and remote sync require an internet connection. Users editing the same private workspace on two devices should let each save finish before editing from the other device. The latest write to a private workspace replaces its previous version.
 
-Publish the checked-in Firestore rules before deploying this version. The marketplace opens listeners only while in use. A single-field query selects available, owned or flagged records in `marketplaceItems`. Search and price sorting run locally over that selection. Messages use participant queries on `marketplaceChats` and an ordered window of 40 entries from the open conversation’s `messages` subcollection. The client writes each message and inbox preview in one batch.
+Publish the checked-in Firestore rules before deploying this version. The marketplace opens listeners only while in use. A single-field query selects available, owned or flagged records in `marketplaceItems`. Search and price sorting run locally over that selection. Messages use participant queries on `marketplaceChats` and an ordered window of 40 entries from the open conversation’s `messages` subcollection. The client atomically writes message text and a separate room pointer. The inbox only stores title and routing metadata for new messages.
 
 ### Free-plan limits
 
@@ -199,6 +229,7 @@ Attendance uses total classes attended divided by total classes held. Each cours
 | `activity.js`, `activity-store.js` | Private activity views, source links and paginated Firestore access |
 | `smart-feed.js`, `timeline-store.js`, `feed-test.cjs` | Feed ranking, Firestore pagination and local tests |
 | `app.js`, `data.js`, `compat.js` | Views, controls, demo records and local migration |
+| `scheduler.gs`, `appsscript.json` | Private trigger source and OAuth manifest for reminders and cleanup |
 | `admin.html`, `admin-test.cjs` | Standalone admin panel and local checks |
 | `curriculum.js`, `academics.js` | CSE courses, electives, semester selection, private grade calculations and catalogue editor |
 | `vault.js`, `vault-files.js`, `links.js` | Resource sharing, document checks, downloads, uploader filters and URL handling |
